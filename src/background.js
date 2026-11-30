@@ -5,6 +5,7 @@ import * as topics from './lib/topics.js';
 import * as archive from './lib/archive.js';
 import * as memory from './lib/memory.js';
 import * as cloud from './lib/cloud.js';
+import * as organize from './lib/organize.js';
 
 let job = null; // { kind, label, done, total, cancelled }
 
@@ -100,7 +101,8 @@ async function restore({ id, windowIndex = null, themed = false, topicId = null 
     const state = await topics.getTopicsState();
     const win = topics.themedWindow(session.windows, topics.compile(state), state.topics, topicId);
     if (!win.tabs.length) throw new Error('No hay pestañas en esa temática.');
-    return restoreSession({ windows: [win] }, { lazy: settings.lazyRestore });
+    const windows = organize.splitWindow(win, await organize.maxPerWindow());
+    return restoreSession({ windows }, { lazy: settings.lazyRestore || windows.length > 1 });
   }
   return restoreSession(session, {
     windowIndex,
@@ -113,6 +115,13 @@ async function restore({ id, windowIndex = null, themed = false, topicId = null 
 
 const MIN_GROUP = 2; // una temática con una sola pestaña no se agrupa
 
+/** ¿Es un grupo creado por Tab Saver? «3D» o «3D 2/7». */
+const topicOfGroup = (names, title) => {
+  if (names.has(title)) return title;
+  const m = /^(.*) \d+\/\d+$/.exec(title || '');
+  return m && names.has(m[1]) ? m[1] : null;
+};
+
 async function groupOpenTabs() {
   if (!chrome.tabGroups) throw new Error('Este navegador no admite grupos de pestañas.');
   const state = await topics.getTopicsState();
@@ -124,8 +133,9 @@ async function groupOpenTabs() {
 
   for (const w of wins) {
     const existing = await chrome.tabGroups.query({ windowId: w.id });
-    const ours = new Map(existing.filter((g) => names.has(g.title)).map((g) => [g.title, g.id]));
-    const ourIds = new Set(ours.values());
+    const ourGroups = existing.filter((g) => topicOfGroup(names, g.title));
+    const ours = new Map(ourGroups.filter((g) => names.has(g.title)).map((g) => [g.title, g.id]));
+    const ourIds = new Set(ourGroups.map((g) => g.id));
     // Solo se tocan pestañas sueltas o que ya estaban en un grupo de temática;
     // los grupos que hayas hecho tú a mano se respetan.
     const candidates = w.tabs.filter((t) => !t.pinned && (t.groupId === -1 || ourIds.has(t.groupId)));
@@ -154,7 +164,7 @@ async function groupOpenTabs() {
 
 async function ungroupTopics() {
   const names = new Set((await topics.getTopics()).map((t) => t.name));
-  const gs = (await chrome.tabGroups.query({})).filter((g) => names.has(g.title));
+  const gs = (await chrome.tabGroups.query({})).filter((g) => topicOfGroup(names, g.title));
   let n = 0;
   for (const g of gs) {
     const tabs = await chrome.tabs.query({ groupId: g.id });
@@ -188,7 +198,7 @@ async function openArchiveFolder(info) {
   const state = await topics.getTopicsState();
   const win = topics.themedWindow([{ tabs: info.links.map((l) => ({ url: l.url, title: l.title })) }],
     topics.compile(state), state.topics);
-  const r = await restoreSession({ windows: [win] }, { lazy: true });
+  const r = await restoreSession({ windows: organize.splitWindow(win, await organize.maxPerWindow()) }, { lazy: true });
   const { removeOnReopen } = await store.getSettings();
   if (removeOnReopen) {
     if (info.isWindow) await archive.removeFolder(info.folder.id);
@@ -376,6 +386,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     reopen: () => reopenUrls(msg.urls),
     openSpecial: () => archive.folderForSpecial(msg.url).then(openArchiveFolder),
     openFolder: () => archive.folderById(msg.folderId).then(openArchiveFolder),
+    openTopics: () => organize.openTopics().then((l) => l.map((e) => ({
+      id: e.topic.id, name: e.topic.name, color: e.topic.color, count: e.tabs.length, windows: e.windows,
+    }))),
+    organizeTopic: () => organize.organizeTopic(msg.topicId),
+    organizeAll: () => organize.organizeAll(),
+    archiveTopic: () => organize.archiveTopic(msg.topicId),
     cloudStatus: () => cloud.status(),
     cloudConnect: () => cloud.connect(),
     cloudDisconnect: () => cloud.disconnect(),

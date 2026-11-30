@@ -60,6 +60,18 @@ Tab Saver/
 
 **Gestor → Archivo**: todo el archivo con miniaturas, búsqueda, abrir una ventana o una temática entera, quitar enlaces (×) y reasignar temáticas (los enlaces se mueven de carpeta solos). Las tarjetas con **punto verde** están abiertas en este equipo; con **punto azul**, en otro.
 
+## Ventanas por temática
+
+**Popup → Temáticas abiertas**: cada temática con sus pestañas abiertas y en cuántas ventanas están.
+
+- **Ventanas**: junta las pestañas de esa temática en ventanas de como mucho **25** (configurable en Ajustes: 15–50). Reutiliza las ventanas que ya son de esa temática, vacía las que sobran y recoloca lo que se pase del máximo. Cada ventana lleva un grupo de color «3D 1/7», «3D 2/7»… con las pestañas ordenadas por web. Las fijadas, las de incógnito y las páginas internas no se mueven.
+- **Archivar**: guarda todas las pestañas abiertas de esa temática en su carpeta del archivo y las cierra (con deshacer).
+- **Ordenar todo en ventanas**: lo mismo para todas las temáticas; las pestañas sin clasificar se quedan donde están.
+
+Al **reabrir** una temática del archivo («Abrir todo» o el marcador «▶») o restaurar una sesión por temáticas, las pestañas se reparten igual en ventanas de como mucho 25, suspendidas para no cargar la memoria.
+
+> ¿Por qué 25? Con una pantalla de 1920 px los títulos de las pestañas dejan de leerse a partir de unas 15–20 y pasadas 30–40 solo se ven iconos.
+
 ## Temáticas
 
 Cada pestaña se clasifica en una temática: 3D, Desarrollo, Decoración, Noticias, Vídeo, Compras, Redes sociales e IA vienen de serie. Se clasifica primero por **dominio**, donde gana la regla más específica, y si no coincide ninguno, por **palabras clave** en el título o la URL, sin distinguir tildes ni mayúsculas.
@@ -121,6 +133,7 @@ src/lib/sessions.js    foto de ventanas/pestañas/grupos y restauración
 src/lib/topics.js      temáticas y clasificación por dominio / palabras clave
 src/lib/archive.js     archivo en marcadores (carpetas, ▶ especial, deshacer, recientes)
 src/lib/memory.js      suspender, pestañas viejas, duplicadas, bloqueo, otros equipos
+src/lib/organize.js    ventanas por temática (máx. por ventana), archivar temáticas, partir ventanas
 src/lib/preview.js     vistas previas og:image (y miniaturas de Drive)
 src/lib/gdrive.js      cliente de Google Drive (appDataFolder, OAuth)
 src/lib/cloud.js       sincronización de sesiones, miniaturas y copias diarias

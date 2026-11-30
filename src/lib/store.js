@@ -34,6 +34,7 @@ export const DEFAULT_SETTINGS = {
   rootLocation: 'bar',       // 'bar' = barra de marcadores, 'other' = otros marcadores
   ogPreviews: true,          // usar la imagen de vista previa de la web si no hay miniatura
   warnOtherDevices: true,    // marcar pestañas abiertas también en otros equipos
+  maxTabsPerWindow: 25,      // al ordenar por temáticas o reabrir, máximo de pestañas por ventana
 };
 
 const areaOf = (where) => (where === 'sync' ? chrome.storage.sync : chrome.storage.local);

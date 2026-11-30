@@ -43,10 +43,17 @@
   </section>
 
   <!-- Temáticas -->
-  <section class="topics">
-    <button class="btn" id="groupTopics" title="Crea un grupo de Chrome por temática en cada ventana (Alt+Mayús+G)">Agrupar por temática</button>
-    <button class="btn ghost" id="ungroupTopics" title="Deshace los grupos de temática">Desagrupar</button>
-    <button class="btn ghost" id="editTopics" title="Editar temáticas y reglas">Temáticas…</button>
+  <section class="card">
+    <div class="row-title">
+      <span class="section-title">Temáticas abiertas</span>
+      <button class="btn small" id="organizeAll" title="Reparte todas las temáticas en sus propias ventanas (máx. pestañas por ventana en Ajustes)">Ordenar todo en ventanas</button>
+    </div>
+    <ul id="topicsOpen" class="tlist"></ul>
+    <div class="topics">
+      <button class="btn ghost small" id="groupTopics" title="Crea un grupo de Chrome por temática dentro de cada ventana, sin mover pestañas entre ventanas (Alt+Mayús+G)">Agrupar en cada ventana</button>
+      <button class="btn ghost small" id="ungroupTopics" title="Deshace los grupos de temática">Desagrupar</button>
+      <button class="btn ghost small" id="editTopics" title="Editar temáticas y reglas">Temáticas…</button>
+    </div>
   </section>
 
   <!-- Sesiones -->

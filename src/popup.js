@@ -1,6 +1,6 @@
 import * as store from './lib/store.js';
 import {
-  $, h, send, fmtDate, fmtBytes, plural, toast, whereBadge, openManager, favicon, host,
+  $, h, send, fmtDate, fmtBytes, plural, toast, whereBadge, openManager, favicon, host, GROUP_COLORS,
 } from './lib/ui.js';
 
 const nameEl = $('#name');
@@ -82,6 +82,7 @@ async function run(btn, fn, okMsg) {
   } finally {
     if (btn) btn.disabled = false;
     renderStats().catch(() => {});
+    renderTopicsOpen().catch(() => {});
   }
 }
 
@@ -110,6 +111,48 @@ $('#lock').addEventListener('change', (e) =>
 
 $('#undo').addEventListener('click', (e) =>
   run(e.currentTarget, () => send('undoArchive'), (r) => `Reabiertas ${r.count} pestañas`));
+
+// ---------- temáticas abiertas ----------
+
+let maxPerWindow = 25;
+
+async function renderTopicsOpen() {
+  const [list, settings] = await Promise.all([send('openTopics'), store.getSettings()]);
+  maxPerWindow = settings.maxTabsPerWindow || 25;
+  const ul = $('#topicsOpen');
+  if (!list.length) {
+    ul.replaceChildren(h('li', { class: 'empty' }, 'No hay pestañas abiertas que clasificar.'));
+    return;
+  }
+  ul.replaceChildren(...list.map((t) => {
+    const none = t.id === '_none';
+    const need = Math.ceil(t.count / maxPerWindow);
+    return h('li', { class: 'trow', style: `--tc:${none ? 'var(--muted)' : GROUP_COLORS[t.color] || GROUP_COLORS.grey}` },
+      h('span', { class: 'dot' }),
+      h('span', { class: 'tname', title: t.name }, t.name),
+      h('span', { class: 'tcount', title: `${t.count} pestañas repartidas en ${plural(t.windows, 'ventana', 'ventanas')}` },
+        `${t.count} · ${t.windows} v.`),
+      none ? null : h('button', {
+        class: 'btn', title: `Juntar estas ${t.count} pestañas en ${plural(need, 'ventana', 'ventanas')} de hasta ${maxPerWindow}`,
+        onclick: (e) => run(e.currentTarget, () => send('organizeTopic', { topicId: t.id }),
+          (r) => `${t.name}: ${plural(r.windows, 'ventana', 'ventanas')} (${r.moved} pestañas movidas)`),
+      }, 'Ventanas'),
+      h('button', {
+        class: 'btn', title: `Guardar estas ${t.count} pestañas en el archivo («${t.name}») y cerrarlas`,
+        onclick: (e) => {
+          if (!confirm(`¿Archivar y cerrar las ${t.count} pestañas de «${t.name}»? Las reabres desde el archivo cuando las necesites (o deshaces ahora).`)) return;
+          run(e.currentTarget, () => send('archiveTopic', { topicId: t.id }),
+            (r) => `Archivadas ${r.count} pestañas de ${t.name}${r.skipped ? ` (${r.skipped} ya estaban)` : ''}`);
+        },
+      }, 'Archivar'));
+  }));
+}
+
+$('#organizeAll').addEventListener('click', (e) => {
+  if (!confirm(`¿Repartir todas las temáticas en sus propias ventanas (hasta ${maxPerWindow} pestañas cada una)? Las pestañas sin clasificar se quedan donde están.`)) return;
+  run(e.currentTarget, () => send('organizeAll'),
+    (r) => `${r.moved} pestañas ordenadas en ${plural(r.windows, 'ventana', 'ventanas')} (${plural(r.topics, 'temática', 'temáticas')})`);
+});
 
 // ---------- temáticas ----------
 
@@ -198,6 +241,7 @@ chrome.runtime.onMessage.addListener((msg) => {
 });
 
 renderStats().catch((e) => toast(e.message, 'error'));
+renderTopicsOpen().catch((e) => toast(e.message, 'error'));
 renderList();
 renderUsage();
 send('job').then(showJob).catch(() => {});

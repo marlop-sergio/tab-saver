@@ -788,6 +788,7 @@ async function openSettings() {
   $('#sSuspend').value = String(s.suspendAfterMinutes);
   $('#sArchiveDays').value = String(s.archiveAfterDays);
   $('#sStaleDays').value = String(s.staleDays);
+  $('#sMaxTabs').value = String(s.maxTabsPerWindow);
   $('#sExcluded').value = (s.excludedDomains || []).join('\n');
   $('#sRootName').value = s.rootName;
   $('#sRootLocation').value = s.rootLocation;
@@ -909,6 +910,7 @@ function bindSettings() {
     save({ archiveAfterDays: v });
   });
   $('#sStaleDays').addEventListener('change', (e) => save({ staleDays: Number(e.target.value) }));
+  $('#sMaxTabs').addEventListener('change', (e) => save({ maxTabsPerWindow: Number(e.target.value) }));
   $('#sExcluded').addEventListener('change', (e) =>
     save({ excludedDomains: lines(e.target.value).map((d) => topics.cleanDomain(d)).filter(Boolean) }));
   $('#sRootName').addEventListener('change', (e) => {
