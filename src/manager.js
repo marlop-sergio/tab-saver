@@ -3,10 +3,16 @@ import {
   $, h, send, fmtDate, fmtBytes, plural, host, favicon, toast, whereBadge, GROUP_COLORS,
 } from './lib/ui.js';
 import * as topics from './lib/topics.js';
+import * as archive from './lib/archive.js';
+import { lazyPreview } from './lib/preview.js';
+import { otherDevicesTabs, normUrl } from './lib/memory.js';
 
+const ARCHIVE = '__archive';
 const initialHash = decodeURIComponent(location.hash.slice(1));
 let sessions = [];
-let selected = initialHash && initialHash !== 'topics' ? initialHash : null;
+let selected = initialHash && initialHash !== 'topics' ? initialHash : ARCHIVE;
+let settings = { ...store.DEFAULT_SETTINGS };
+let archiveCount = null;
 let query = '';
 let renderToken = 0;
 const cache = new Map(); // id -> { updated, session }
@@ -36,7 +42,7 @@ const matches = (t, q) => !q || (t.title || '').toLowerCase().includes(q) || (t.
 async function loadSessions() {
   sessions = await store.listSessions();
   store.cleanupOrphans(sessions).catch(() => {});
-  if (!sessions.find((s) => s.id === selected)) selected = sessions[0]?.id || null;
+  if (selected !== ARCHIVE && !sessions.find((s) => s.id === selected)) selected = ARCHIVE;
   await renderList();
   renderDetail();
   renderUsage();
@@ -74,6 +80,17 @@ async function renderList() {
   $('#sessions').replaceChildren(
     ...(rows.length ? rows : [h('li', { class: 's-meta', style: 'padding:10px' }, q ? 'Sin resultados.' : 'No hay sesiones.')]),
   );
+  renderNav();
+}
+
+function renderNav() {
+  $('#nav').replaceChildren(
+    h('li', { class: 's-item archive' + (selected === ARCHIVE ? ' sel' : ''), onclick: () => select(ARCHIVE) },
+      h('div', { class: 's-top' }, h('span', { class: 's-name' }, 'Archivo')),
+      h('div', { class: 's-meta' },
+        archiveCount == null ? 'En tus marcadores, sincronizado'
+          : `${plural(archiveCount.links, 'enlace', 'enlaces')} · ${plural(archiveCount.windows, 'ventana', 'ventanas')}`)),
+  );
 }
 
 function select(id) {
@@ -109,9 +126,11 @@ function topicChip(t) {
   }, topic ? topic.name : 'Sin clasificar');
 }
 
+let menuOpenedAt = 0;
 function closeMenu() {
   $('#menu').hidden = true;
 }
+const closeMenuOnScroll = () => { if (Date.now() - menuOpenedAt > 250) closeMenu(); };
 
 function openTopicMenu(anchor, tab) {
   const menu = $('#menu');
@@ -122,7 +141,10 @@ function openTopicMenu(anchor, tab) {
     closeMenu();
     try {
       await topics.assignDomain(domain, id);
-      toast(`${domain} → ${name}`);
+      const moved = await archive.reclassifyDomain(domain).catch(() => 0);
+      toast(`${domain} → ${name}${moved ? ` · ${plural(moved, 'enlace movido', 'enlaces movidos')} en el archivo` : ''}`);
+      await loadTopics();
+      renderDetail();
     } catch (e) {
       toast(e.message, 'error');
     }
@@ -136,6 +158,7 @@ function openTopicMenu(anchor, tab) {
       h('span', { class: 'dot', style: '--tc:var(--muted)' }), 'Sin clasificar'),
   );
   menu.hidden = false;
+  menuOpenedAt = Date.now();
   const r = anchor.getBoundingClientRect();
   const mw = menu.offsetWidth;
   const mh = menu.offsetHeight;
@@ -145,21 +168,41 @@ function openTopicMenu(anchor, tab) {
 
 document.addEventListener('click', (e) => { if (!$('#menu').contains(e.target)) closeMenu(); });
 document.addEventListener('keydown', (e) => e.key === 'Escape' && closeMenu());
-window.addEventListener('scroll', closeMenu, true);
+window.addEventListener('scroll', closeMenuOnScroll, true);
 window.addEventListener('resize', closeMenu);
 
 // ---------- ventanas y pestañas que siguen abiertas ----------
 
 // Una sesión guardada no conserva los IDs de Chrome (cambian al reiniciar),
 // así que se busca la ventana abierta cuyas URLs más se parecen a la guardada.
-let live = { windows: [], byUrl: new Map() };
+let live = { windows: [], byUrl: new Map(), other: new Map() };
 const MATCH_MIN = 0.4; // índice de Jaccard mínimo para considerar que es "la misma" ventana
 
 async function refreshLive() {
-  const wins = await chrome.windows.getAll({ populate: true, windowTypes: ['normal'] }).catch(() => []);
+  const [wins, other] = await Promise.all([
+    chrome.windows.getAll({ populate: true, windowTypes: ['normal'] }).catch(() => []),
+    settings.warnOtherDevices ? otherDevicesTabs().catch(() => new Map()) : new Map(),
+  ]);
   const byUrl = new Map();
   for (const w of wins) for (const t of w.tabs) if (t.url && !byUrl.has(t.url)) byUrl.set(t.url, t);
-  live = { windows: wins, byUrl };
+  live = { windows: wins, byUrl, other };
+}
+
+/** Indicadores comunes de una tarjeta: abierta aquí / abierta en otro equipo. */
+function liveDots(url) {
+  const openTab = live.byUrl.get(url);
+  const other = live.other.get(normUrl(url));
+  return [
+    openTab ? h('span', { class: 'open-dot', title: 'Abierta ahora en este equipo' }) : null,
+    other ? h('span', { class: 'other-dot', title: 'Abierta también en: ' + other.map((o) => o.device).join(', ') }) : null,
+  ];
+}
+
+function thumbBox(url, img) {
+  if (img) return h('div', { class: 'thumb' }, h('img', { src: img, alt: '', loading: 'lazy' }));
+  const box = h('div', { class: 'thumb' }, h('div', { class: 'ph' }, h('img', { src: favicon(url, 64), alt: '' })));
+  if (settings.ogPreviews) lazyPreview(box, url);
+  return box;
 }
 
 /** Devuelve, para cada ventana guardada, la ventana abierta equivalente (o null). */
@@ -233,10 +276,7 @@ function tabCard(t, w, wi, ti, img) {
       chrome.tabs.create({ url: t.url, active: !background }).catch((err) => toast(err.message, 'error'));
     },
   },
-    h('div', { class: 'thumb' },
-      img
-        ? h('img', { src: img, alt: '', loading: 'lazy' })
-        : h('div', { class: 'ph' }, h('img', { src: favicon(t.url, 64), alt: '' }))),
+    thumbBox(t.url, img),
     h('div', { class: 'card-body' },
       h('div', { class: 'card-title' },
         h('img', { class: 'fav', src: favicon(t.url, 32), alt: '' }),
@@ -246,13 +286,158 @@ function tabCard(t, w, wi, ti, img) {
         g ? h('span', { class: 'gchip' }, g.title || 'Grupo') : null,
         t.pinned ? h('span', { class: 'pin' }, '📌') : null,
         h('span', { class: 'host' }, host(t.url)),
-        openTab ? h('span', { class: 'open-dot', title: 'Abierta ahora' }) : null)),
+        ...liveDots(t.url))),
   );
 }
+
+// ---------- archivo ----------
+
+const ago = (ts) => {
+  const d = Math.floor((Date.now() - ts) / 86_400_000);
+  if (d < 1) return 'hoy';
+  if (d === 1) return 'ayer';
+  if (d < 30) return `hace ${d} d`;
+  return fmtDate(ts).split(',')[0];
+};
+
+function archiveCard(bm, img) {
+  const t = { url: bm.url, title: bm.title };
+  const openTab = live.byUrl.get(bm.url);
+  return h('a', {
+    class: 'card',
+    href: bm.url,
+    title: `${bm.title}\n${bm.url}\n\nClic: reabrir${settings.removeOnReopen ? ' (y sacar del archivo)' : ''} · Ctrl+clic: abrir sin sacarlo`,
+    onclick: async (e) => {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) return chrome.tabs.create({ url: bm.url, active: false });
+      if (openTab && (await focusTab(openTab))) return;
+      send('reopen', { urls: [bm.url] }).catch((err) => toast(err.message, 'error'));
+    },
+  },
+    h('button', {
+      class: 'del', title: 'Quitar del archivo', 'aria-label': 'Quitar del archivo',
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); archive.removeBookmark(bm.id); },
+    }, '×'),
+    thumbBox(bm.url, img),
+    h('div', { class: 'card-body' },
+      h('div', { class: 'card-title' },
+        h('img', { class: 'fav', src: favicon(bm.url, 32), alt: '' }),
+        h('span', {}, bm.title || bm.url)),
+      h('div', { class: 'card-meta' },
+        topicChip(t),
+        h('span', { class: 'host' }, host(bm.url)),
+        h('span', { class: 'when', title: fmtDate(bm.dateAdded) }, ago(bm.dateAdded)),
+        ...liveDots(bm.url))),
+  );
+}
+
+async function openFolder(folderId, n, btn) {
+  if (n > 40 && !confirm(`¿Abrir ${n} pestañas? Se abren suspendidas (sin cargar) para no saturar la memoria.`)) return;
+  btn.disabled = true;
+  try {
+    const r = await send('openFolder', { folderId });
+    toast(`Abiertas ${r.opened} pestañas${settings.removeOnReopen ? ' · sacadas del archivo' : ''}`);
+  } catch (e) {
+    toast(e.message, 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function renderArchive(token) {
+  const detail = $('#detail');
+  const [data] = await Promise.all([archive.readArchive(), refreshLive()]);
+  if (token !== renderToken) return;
+  const all = [...data.windows.flatMap((w) => w.links), ...data.topics.flatMap((t) => t.links), ...data.loose];
+  archiveCount = { links: all.length, windows: data.windows.length };
+  renderNav();
+
+  if (!data.root || !all.length) {
+    detail.replaceChildren(
+      h('div', { class: 'empty' },
+        h('h2', {}, 'El archivo está vacío'),
+        h('p', {}, 'Archiva una ventana desde el popup (o con clic derecho → «Archivar esta ventana»), o pulsa «Archivar viejas». Lo verás aquí y en tus marcadores, en la carpeta «' + settings.rootName + '», sincronizado con tus otros equipos.')),
+    );
+    return;
+  }
+
+  const thumbs = await archive.getArchiveThumbs(all.map((l) => l.url));
+  if (!query) archive.gcArchiveThumbs(all.map((l) => l.url)).catch(() => {});
+  if (token !== renderToken) return;
+  const q = query.toLowerCase();
+  const m = (l) => matches({ url: l.url, title: l.title }, q);
+
+  const head = h('div', { class: 'd-head' },
+    h('div', { class: 'd-title' },
+      h('h1', { class: 'name-input', style: 'border:0;margin:0' }, 'Archivo'),
+      h('div', { class: 'd-meta' },
+        h('span', { class: 'badge sync', title: 'Se guarda en marcadores de Chrome y se sincroniza con tu cuenta' }, '☁ Marcadores'),
+        h('span', {}, `${plural(all.length, 'enlace', 'enlaces')} · ${plural(data.windows.length, 'ventana archivada', 'ventanas archivadas')}`),
+        h('span', {}, `· carpeta «${data.root.title}»`))),
+    h('div', { class: 'd-actions' },
+      h('button', { class: 'btn', onclick: () => chrome.tabs.create({ url: `chrome://bookmarks/?id=${data.root.id}` }) }, 'Ver en marcadores')),
+  );
+
+  const sections = [];
+  const wins = data.windows.filter((w) => !q || w.folder.title.toLowerCase().includes(q) || w.links.some(m));
+  if (wins.length) {
+    sections.push(h('h2', { class: 'group-title' }, 'Ventanas archivadas'));
+    for (const w of wins) {
+      const links = q && !w.folder.title.toLowerCase().includes(q) ? w.links.filter(m) : w.links;
+      sections.push(h('section', { class: 'window' },
+        h('header', { class: 'win-head' },
+          h('h3', {}, w.folder.title),
+          h('span', { class: 'muted' }, `${plural(w.links.length, 'pestaña', 'pestañas')} · ${ago(w.folder.dateAdded)}`),
+          h('button', { class: 'btn small primary', onclick: (e) => openFolder(w.folder.id, w.links.length, e.currentTarget) }, 'Abrir ventana'),
+          h('button', {
+            class: 'btn small danger', style: 'margin-left:0',
+            onclick: () => confirm(`¿Eliminar «${w.folder.title}» del archivo? Se borrará también en tus otros equipos.`) && archive.removeFolder(w.folder.id),
+          }, 'Eliminar')),
+        h('div', { class: 'grid' }, ...links.map((l) => archiveCard(l, thumbs[l.url])))));
+    }
+  }
+
+  const pos = new Map(tstate.topics.map((t, i) => [t.name, i]));
+  const tfolders = data.topics
+    .filter((t) => t.links.some(m))
+    .sort((a, b) => (pos.get(a.folder.title) ?? 1e6) - (pos.get(b.folder.title) ?? 1e6));
+  if (tfolders.length) {
+    sections.push(h('h2', { class: 'group-title' }, 'Por temática'));
+    for (const t of tfolders) {
+      const topic = tstate.topics.find((x) => x.name === t.folder.title);
+      const links = t.links.filter(m);
+      sections.push(h('section', { class: 'window' },
+        h('header', { class: 'win-head topic-head', style: `--tc:${topicColor(topic)}` },
+          h('h3', {}, h('span', { class: 'dot' }), t.folder.title),
+          h('span', { class: 'muted' }, plural(t.links.length, 'enlace', 'enlaces')),
+          h('button', { class: 'btn small', onclick: (e) => openFolder(t.folder.id, t.links.length, e.currentTarget) }, 'Abrir todo')),
+        h('div', { class: 'grid' }, ...links.map((l) => archiveCard(l, thumbs[l.url])))));
+    }
+  }
+
+  const loose = data.loose.filter(m);
+  if (loose.length) {
+    sections.push(h('section', { class: 'window' },
+      h('header', { class: 'win-head' }, h('h3', {}, 'Sueltos en la carpeta')),
+      h('div', { class: 'grid' }, ...loose.map((l) => archiveCard(l, thumbs[l.url])))));
+  }
+  if (!sections.length) sections.push(h('div', { class: 'empty' }, h('p', {}, 'Nada en el archivo coincide con la búsqueda.')));
+  detail.replaceChildren(head, ...sections);
+}
+
+// Refresco cuando cambian los marcadores (también los que llegan de otros equipos)
+let bmTimer;
+const onBookmarks = () => {
+  clearTimeout(bmTimer);
+  bmTimer = setTimeout(() => { if (selected === ARCHIVE) renderDetail(); else archiveCount = null; }, 400);
+};
+for (const ev of ['onCreated', 'onRemoved', 'onChanged', 'onMoved']) chrome.bookmarks?.[ev]?.addListener(onBookmarks);
 
 async function renderDetail() {
   const token = ++renderToken;
   const detail = $('#detail');
+  document.querySelector('.seg').hidden = selected === ARCHIVE;
+  if (selected === ARCHIVE) return renderArchive(token);
   const meta = sessions.find((s) => s.id === selected);
   if (!meta) {
     detail.replaceChildren(
@@ -495,11 +680,60 @@ async function openSettings() {
   $('#sLazy').checked = s.lazyRestore;
   $('#sPreferSync').checked = s.preferSync;
   $('#sAutosave').value = String(s.autosaveMinutes);
+  $('#sSuspend').value = String(s.suspendAfterMinutes);
+  $('#sArchiveDays').value = String(s.archiveAfterDays);
+  $('#sStaleDays').value = String(s.staleDays);
+  $('#sExcluded').value = (s.excludedDomains || []).join('\n');
+  $('#sRootName').value = s.rootName;
+  $('#sRootLocation').value = s.rootLocation;
+  $('#sRemoveOnReopen').checked = s.removeOnReopen;
+  $('#sOg').checked = s.ogPreviews;
+  $('#sOther').checked = s.warnOtherDevices;
   $('#settings').showModal();
 }
 
+/** Renombra o mueve la carpeta del archivo cuando cambian esos ajustes. */
+async function moveRoot(patch) {
+  const root = await archive.getRoot(false); // con los ajustes antiguos
+  await store.setSettings(patch);
+  settings = await store.getSettings();
+  if (!root) return;
+  if (patch.rootName) await chrome.bookmarks.update(root.id, { title: patch.rootName });
+  if (patch.rootLocation) {
+    const [tree] = await chrome.bookmarks.getTree();
+    const kids = tree.children || [];
+    const type = patch.rootLocation === 'other' ? 'other' : 'bookmarks-bar';
+    const c = kids.filter((k) => k.folderType === type);
+    const target = (c.find((k) => k.syncing) || c[0] || kids[type === 'other' ? 1 : 0])?.id;
+    if (target) await chrome.bookmarks.move(root.id, { parentId: target });
+  }
+}
+
 function bindSettings() {
-  const save = (patch) => store.setSettings(patch).catch((e) => toast(e.message, 'error'));
+  const save = (patch) => store.setSettings(patch)
+    .then(async () => { settings = await store.getSettings(); })
+    .catch((e) => toast(e.message, 'error'));
+  $('#sSuspend').addEventListener('change', (e) => save({ suspendAfterMinutes: Number(e.target.value) }));
+  $('#sArchiveDays').addEventListener('change', (e) => {
+    const v = Number(e.target.value);
+    if (v && !confirm(`Las pestañas que lleves ${plural(v, 'día', 'días')} sin usar se archivarán y se cerrarán solas (las podrás reabrir desde el popup o el archivo). ¿Activarlo?`)) {
+      e.target.value = String(settings.archiveAfterDays);
+      return;
+    }
+    save({ archiveAfterDays: v });
+  });
+  $('#sStaleDays').addEventListener('change', (e) => save({ staleDays: Number(e.target.value) }));
+  $('#sExcluded').addEventListener('change', (e) =>
+    save({ excludedDomains: lines(e.target.value).map((d) => topics.cleanDomain(d)).filter(Boolean) }));
+  $('#sRootName').addEventListener('change', (e) => {
+    const v = e.target.value.trim();
+    if (!v) { e.target.value = settings.rootName; return; }
+    moveRoot({ rootName: v }).catch((err) => toast(err.message, 'error'));
+  });
+  $('#sRootLocation').addEventListener('change', (e) => moveRoot({ rootLocation: e.target.value }).catch((err) => toast(err.message, 'error')));
+  $('#sRemoveOnReopen').addEventListener('change', (e) => save({ removeOnReopen: e.target.checked }));
+  $('#sOg').addEventListener('change', (e) => save({ ogPreviews: e.target.checked }));
+  $('#sOther').addEventListener('change', (e) => save({ warnOtherDevices: e.target.checked }));
   $('#sAutoCapture').addEventListener('change', (e) => save({ autoCapture: e.target.checked }));
   $('#sIncludeDiscarded').addEventListener('change', (e) => save({ includeDiscarded: e.target.checked }));
   $('#sLazy').addEventListener('change', (e) => save({ lazyRestore: e.target.checked }));
@@ -698,6 +932,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }, 300);
 });
 
-loadTopics().then(loadSessions).then(() => {
+store.getSettings().then((s) => { settings = s; }).then(loadTopics).then(loadSessions).then(() => {
   if (initialHash === 'topics') openTopics();
 });

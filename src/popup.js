@@ -1,23 +1,128 @@
 import * as store from './lib/store.js';
-import { $, h, send, fmtDate, fmtBytes, plural, toast, whereBadge, openManager } from './lib/ui.js';
+import {
+  $, h, send, fmtDate, fmtBytes, plural, toast, whereBadge, openManager, favicon, host,
+} from './lib/ui.js';
 
 const nameEl = $('#name');
 const captureEl = $('#captureAll');
 const saveBtn = $('#save');
+let stats = null;
 
 try { captureEl.checked = localStorage.getItem('captureAll') === '1'; } catch {}
 captureEl.addEventListener('change', () => {
   try { localStorage.setItem('captureAll', captureEl.checked ? '1' : '0'); } catch {}
 });
 
-async function renderCurrent() {
-  const wins = await chrome.windows.getAll({ populate: true, windowTypes: ['normal'] });
-  const tabs = wins.reduce((n, w) => n + w.tabs.length, 0);
-  $('#current').textContent = `${plural(wins.length, 'ventana', 'ventanas')} · ${plural(tabs, 'pestaña abierta', 'pestañas abiertas')}`;
+const ago = (ts) => {
+  const m = Math.round((Date.now() - ts) / 60000);
+  if (m < 1) return 'ahora';
+  if (m < 60) return `hace ${m} min`;
+  const hh = Math.round(m / 60);
+  if (hh < 24) return `hace ${hh} h`;
+  return `hace ${Math.round(hh / 24)} d`;
+};
+
+// ---------- memoria y archivo ----------
+
+async function renderStats() {
+  stats = await send('stats');
+  $('#current').textContent =
+    `${plural(stats.tabs, 'pestaña', 'pestañas')} · ${stats.discarded} suspendidas`;
+  $('#staleN').textContent = stats.stale ? `(${stats.stale})` : '';
+  $('#archiveStale').title = `Archiva por temática las pestañas sin usar desde hace más de ${plural(stats.staleDays, 'día', 'días')}`;
+  $('#archiveStale').disabled = !stats.stale;
+  $('#dupN').textContent = stats.dups ? `(${stats.dups})` : '';
+  $('#closeDups').disabled = !stats.dups;
+
+  const other = $('#closeOther');
+  other.hidden = !stats.other;
+  if (stats.other) {
+    other.textContent = `Cerrar ${plural(stats.other, 'pestaña abierta', 'pestañas abiertas')} también en ${stats.otherDevices.join(', ')}`;
+  }
+
+  const lock = $('#lock');
+  const lockable = /^(https?|file|ftp):/i.test(stats.currentUrl);
+  lock.disabled = !lockable;
+  lock.checked = stats.currentLocked;
+
+  const { suspendAfterMinutes: sm, archiveAfterDays: ad } = stats.settings;
+  const parts = [];
+  parts.push(sm ? `Suspende tras ${sm >= 60 ? plural(sm / 60, 'hora', 'horas') : sm + ' min'} sin uso` : 'Suspensión automática desactivada');
+  parts.push(ad ? `archiva tras ${plural(ad, 'día', 'días')}` : 'archivado automático desactivado');
+  $('#autoInfo').textContent = parts.join(' · ') + '. Cámbialo en Ajustes del gestor.';
+
+  // Archivadas hace poco
+  const box = $('#recentBox');
+  box.hidden = !stats.recent.length && !stats.lastArchive;
+  $('#undo').hidden = !stats.lastArchive;
+  if (stats.lastArchive) {
+    $('#undo').title = `Reabre las ${stats.lastArchive.count} pestañas del último archivado (${stats.lastArchive.reason}, ${ago(stats.lastArchive.ts)})`;
+  }
+  $('#recent').replaceChildren(
+    ...stats.recent.map((r) =>
+      h('li', { class: 'item' },
+        h('img', { class: 'fav', src: favicon(r.url, 32), alt: '' }),
+        h('button', {
+          class: 'item-main', title: `Reabrir\n${r.url}`,
+          onclick: (e) => run(e.currentTarget, async () => { await send('reopen', { urls: [r.url] }); }),
+        },
+          h('span', { class: 'item-name' }, r.title),
+          h('span', { class: 'item-meta' }, `${host(r.url)} · ${ago(r.ts)}`)),
+      )),
+  );
 }
 
+async function run(btn, fn, okMsg) {
+  if (btn) btn.disabled = true;
+  try {
+    const r = await fn();
+    if (okMsg) toast(typeof okMsg === 'function' ? okMsg(r) : okMsg);
+  } catch (e) {
+    toast(e.message, 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+    renderStats().catch(() => {});
+  }
+}
+
+$('#archiveWindow').addEventListener('click', (e) =>
+  run(e.currentTarget, () => send('archiveWindow', { windowId: stats.currentWindowId }),
+    (r) => `Ventana archivada: «${r.folderTitle}» (${plural(r.count, 'pestaña', 'pestañas')})`));
+
+$('#archiveStale').addEventListener('click', (e) => {
+  if (!confirm(`¿Archivar y cerrar ${plural(stats.stale, 'pestaña vieja', 'pestañas viejas')}? Podrás deshacerlo.`)) return;
+  run(e.currentTarget, () => send('archiveStale'), (r) => `Archivadas ${r.count} por temática${r.skipped ? ` (${r.skipped} ya estaban)` : ''}`);
+});
+
+$('#suspendNow').addEventListener('click', (e) =>
+  run(e.currentTarget, () => send('suspendNow'), (r) => `${plural(r.suspended, 'pestaña suspendida', 'pestañas suspendidas')}`));
+
+$('#closeDups').addEventListener('click', (e) =>
+  run(e.currentTarget, () => send('closeDuplicates'), (r) => `${plural(r.closed, 'duplicada cerrada', 'duplicadas cerradas')}`));
+
+$('#closeOther').addEventListener('click', (e) => {
+  if (!confirm(`¿Cerrar aquí ${plural(stats.other, 'pestaña', 'pestañas')} que ya tienes abiertas en ${stats.otherDevices.join(', ')}?`)) return;
+  run(e.currentTarget, () => send('closeOnOther'), (r) => `${plural(r.closed, 'pestaña cerrada', 'pestañas cerradas')}`);
+});
+
+$('#lock').addEventListener('change', (e) =>
+  run(null, () => send('toggleLock', { url: stats.currentUrl }), (r) => (r.locked ? 'Esta página no se archivará nunca' : 'Bloqueo quitado')));
+
+$('#undo').addEventListener('click', (e) =>
+  run(e.currentTarget, () => send('undoArchive'), (r) => `Reabiertas ${r.count} pestañas`));
+
+// ---------- temáticas ----------
+
+$('#groupTopics').addEventListener('click', (e) => run(e.currentTarget, () => send('groupTopics'),
+  (r) => (r.groups ? `${r.grouped} pestañas en ${plural(r.groups, 'grupo', 'grupos')}` : 'Nada que agrupar (hace falta al menos 2 pestañas por temática)')));
+$('#ungroupTopics').addEventListener('click', (e) => run(e.currentTarget, () => send('ungroupTopics'),
+  (r) => `${r.ungrouped} pestañas desagrupadas`));
+$('#editTopics').addEventListener('click', () => openManager('topics').then(() => window.close()));
+
+// ---------- sesiones ----------
+
 async function renderList() {
-  const sessions = (await store.listSessions()).slice(0, 6);
+  const sessions = (await store.listSessions()).slice(0, 4);
   const list = $('#list');
   if (!sessions.length) {
     list.replaceChildren(h('li', { class: 'empty' }, 'Aún no hay sesiones guardadas.'));
@@ -85,20 +190,6 @@ saveBtn.addEventListener('click', async () => {
 });
 
 nameEl.addEventListener('keydown', (e) => e.key === 'Enter' && saveBtn.click());
-async function runBtn(btn, fn) {
-  btn.disabled = true;
-  try { await fn(); } catch (e) { toast(e.message, 'error'); } finally { btn.disabled = false; }
-}
-$('#groupTopics').addEventListener('click', (e) => runBtn(e.currentTarget, async () => {
-  const r = await send('groupTopics');
-  toast(r.groups ? `${r.grouped} pestañas en ${plural(r.groups, 'grupo', 'grupos')}` : 'Nada que agrupar (hace falta al menos 2 pestañas por temática)');
-}));
-$('#ungroupTopics').addEventListener('click', (e) => runBtn(e.currentTarget, async () => {
-  const r = await send('ungroupTopics');
-  toast(`${r.ungrouped} pestañas desagrupadas`);
-}));
-$('#editTopics').addEventListener('click', () => openManager('topics').then(() => window.close()));
-
 $('#cancel').addEventListener('click', () => send('cancel').catch(() => {}));
 $('#openManager').addEventListener('click', () => openManager().then(() => window.close()));
 
@@ -106,8 +197,7 @@ chrome.runtime.onMessage.addListener((msg) => {
   if (msg?.type === 'progress') showJob(msg.job);
 });
 
-renderCurrent();
+renderStats().catch((e) => toast(e.message, 'error'));
 renderList();
 renderUsage();
 send('job').then(showJob).catch(() => {});
-nameEl.focus();

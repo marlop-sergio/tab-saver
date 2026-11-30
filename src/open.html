@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Tab Saver — abriendo…</title>
+  <link rel="icon" href="../icons/icon32.png">
+  <link rel="stylesheet" href="ui.css">
+  <style>
+    body { display: grid; place-items: center; min-height: 100vh; }
+    .box { text-align: center; display: grid; gap: 10px; justify-items: center; padding: 24px; max-width: 460px; }
+    .box img { width: 48px; height: 48px; }
+    .box h1 { font-size: 18px; margin: 0; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <img src="../icons/icon128.png" alt="">
+    <h1 id="msg">Abriendo…</h1>
+    <p class="muted" id="sub"></p>
+  </div>
+  <script type="module" src="open.js"></script>
+</body>
+</html>

@@ -23,6 +23,17 @@ export const DEFAULT_SETTINGS = {
   lazyRestore: false,        // descargar de memoria las pestañas restauradas
   includeDiscarded: false,   // "capturar todas" también recarga pestañas suspendidas
   preferSync: true,
+  // --- ahorro de memoria y archivo (1.2) ---
+  suspendAfterMinutes: 120,  // suspender pestañas sin usar (0 = nunca)
+  archiveAfterDays: 0,       // archivar y cerrar pestañas sin usar (0 = nunca, solo aviso)
+  staleDays: 3,              // a partir de cuántos días se avisa de pestañas viejas
+  excludedDomains: ['mail.google.com', 'calendar.google.com', 'meet.google.com', 'web.whatsapp.com',
+    'web.telegram.org', 'music.youtube.com', 'open.spotify.com'],
+  removeOnReopen: true,      // al reabrir algo del archivo, sacarlo del archivo
+  rootName: 'Tab Saver',     // carpeta de marcadores del archivo
+  rootLocation: 'bar',       // 'bar' = barra de marcadores, 'other' = otros marcadores
+  ogPreviews: true,          // usar la imagen de vista previa de la web si no hay miniatura
+  warnOtherDevices: true,    // marcar pestañas abiertas también en otros equipos
 };
 
 const areaOf = (where) => (where === 'sync' ? chrome.storage.sync : chrome.storage.local);

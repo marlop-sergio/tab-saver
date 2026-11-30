@@ -133,17 +133,25 @@ async function restoreWindow(w, { lazy, useBounds }) {
   }
 
   if (lazy) {
-    // Libera memoria: descarga las pestañas no activas en cuanto cargan
     const others = ids.filter((id) => id && id !== activeId);
-    const queue = others.slice();
-    const worker = async () => {
-      while (queue.length) {
-        const id = queue.shift();
-        await waitLoaded(id);
-        await chrome.tabs.discard(id).catch(() => {});
+    if (others.length > 12) {
+      // Muchas pestañas: se suspenden al momento, sin dejar que carguen
+      // (se cargan al pulsarlas; mientras tanto muestran la URL).
+      for (const id of others) {
+        await chrome.tabs.discard(id).catch(() => waitLoaded(id).then(() => chrome.tabs.discard(id)).catch(() => {}));
       }
-    };
-    Promise.all(Array.from({ length: 6 }, worker)).catch(() => {});
+    } else {
+      // Pocas: se deja que carguen (título e icono) y luego se suspenden
+      const queue = others.slice();
+      const worker = async () => {
+        while (queue.length) {
+          const id = queue.shift();
+          await waitLoaded(id);
+          await chrome.tabs.discard(id).catch(() => {});
+        }
+      };
+      Promise.all(Array.from({ length: 6 }, worker)).catch(() => {});
+    }
   }
 
   return { opened: ids.filter(Boolean).length, failed };

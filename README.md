@@ -1,6 +1,12 @@
 # Tab Saver
 
-Extensión de Chrome (Manifest V3) que guarda tus ventanas y pestañas abiertas **en orden** —URL, título, pestañas fijadas, pestaña activa y grupos con su nombre y color—, las **sincroniza con tu cuenta de Chrome** y guarda una **miniatura de lo que se ve en cada pestaña**.
+Extensión de Chrome (Manifest V3) para no perder pestañas sin tenerlas abiertas:
+
+- **Archivo por temáticas en tus marcadores**: archiva ventanas enteras o pestañas sueltas (3D, Desarrollo, Decoración…), se cierran y quedan en una carpeta de marcadores sincronizada con tu cuenta.
+- **Ahorro de memoria**: suspende las pestañas que no usas y archiva las viejas, con exclusiones, bloqueo y deshacer.
+- **Sesiones**: guarda una copia de todas tus ventanas y pestañas **en orden** (URL, título, fijadas, activa, grupos) con **miniaturas**.
+
+Sin cuentas ni servidores: todo queda en tu navegador y en tu cuenta de Google.
 
 ## Instalar
 
@@ -19,6 +25,40 @@ Para que sincronice, Chrome tiene que tener la sesión iniciada con la sincroniz
 - **Ajustes**: nombre del equipo, captura automática, autoguardado periódico (una sesión «Autoguardado» por equipo que se va sobrescribiendo), restaurar ahorrando memoria.
 
 Los atajos se cambian en `chrome://extensions/shortcuts`.
+
+## Archivo (marcadores) y ahorro de memoria
+
+El archivo vive en una carpeta de marcadores (por defecto **«Tab Saver»** en la barra de marcadores; se puede cambiar en Ajustes):
+
+```
+Tab Saver/
+├─ Ventanas/
+│   └─ Decoración · 30 nov, 06:56/     ← ventana archivada entera
+│        ▶ Abrir ventana (Tab Saver)
+│        …enlaces
+├─ 3D/                                 ← pestañas sueltas archivadas, las más nuevas arriba
+│    ▶ Abrir todo (Tab Saver)
+├─ Decoración/
+└─ …
+```
+
+- Se sincroniza como cualquier marcador (sin el límite de 100 KB), se ve en el móvil y **sigue ahí aunque desinstales la extensión**.
+- El marcador **«▶ Abrir…»** abre la carpeta entera como una ventana, con un grupo por temática y las pestañas **suspendidas** (no cargan hasta que entras). Funciona en todos tus PCs con la extensión; en el móvil usa los enlaces normales.
+- **Al reabrir algo, sale del archivo** (configurable), así no queda pendiente en tus otros equipos.
+
+**Popup → Memoria:**
+
+- **Archivar ventana**: la ventana actual entera a «Ventanas» y se cierra.
+- **Archivar viejas (N)**: las pestañas sin usar desde hace más de N días van a su temática y se cierran.
+- **Suspender todo**: libera la memoria de todas las pestañas en segundo plano (siguen en su sitio).
+- **Cerrar duplicadas (N)**: cierra las repetidas y se queda la más reciente.
+- **Cerrar las abiertas también en <otro equipo>**: si tienes activada en Chrome la sincronización de pestañas abiertas.
+- **No archivar nunca esta página**: bloqueo. También desde el **clic derecho** en cualquier página, junto a «Archivar esta pestaña / ventana».
+- **Archivadas hace poco** con reabrir de un clic y **Deshacer último**.
+
+**Automático** (Ajustes del gestor): suspender tras X horas sin uso (por defecto 2 h) y, opcionalmente, archivar y cerrar tras N días (por defecto desactivado: solo avisa). Nunca se tocan las fijadas, las que suenan, las activas, las de incógnito, las bloqueadas ni los dominios excluidos (Gmail, Calendar, Meet, WhatsApp… editable).
+
+**Gestor → Archivo**: todo el archivo con miniaturas, búsqueda, abrir una ventana o una temática entera, quitar enlaces (×) y reasignar temáticas (los enlaces se mueven de carpeta solos). Las tarjetas con **punto verde** están abiertas en este equipo; con **punto azul**, en otro.
 
 ## Temáticas
 
@@ -40,7 +80,7 @@ Chrome solo deja fotografiar la pestaña **visible** de cada ventana (máximo 2 
 
 `chrome.storage.sync` permite **100 KB en total** por extensión. Los datos se comprimen (deflate) y se trocean en claves de 7 KB, así que caben del orden de **miles de pestañas** en total (en pruebas, 500 pestañas ≈ 12 KB). Si una sesión no cabe, se guarda **solo en local** y se marca como «Local».
 
-Las **miniaturas no se sincronizan** (pesarían megas): se quedan en el equipo donde se capturaron. En los otros equipos la sesión se ve con los iconos de las webs.
+Las **miniaturas no se sincronizan** (pesarían megas): se quedan en el equipo donde se capturaron. Donde no hay miniatura, el gestor muestra la **imagen de vista previa que publica la propia web** (`og:image`; YouTube se resuelve sin descargar la página). Se pide sin cookies y se guarda en caché; se puede desactivar en Ajustes. La sincronización de miniaturas reales vía Google Drive está prevista para la 1.3.
 
 ## Estructura
 
@@ -50,10 +90,15 @@ src/background.js      service worker: guardar, restaurar, captura automática, 
 src/lib/store.js       sesiones en storage.sync (troceado + compresión) con respaldo local
 src/lib/capture.js     miniaturas (captureVisibleTab → JPEG 400 px)
 src/lib/sessions.js    foto de ventanas/pestañas/grupos y restauración
+src/lib/topics.js      temáticas y clasificación por dominio / palabras clave
+src/lib/archive.js     archivo en marcadores (carpetas, ▶ especial, deshacer, recientes)
+src/lib/memory.js      suspender, pestañas viejas, duplicadas, bloqueo, otros equipos
+src/lib/preview.js     vistas previas og:image
+src/open.*             página del marcador «▶ Abrir…»
 src/popup.*            popup
 src/manager.*          gestor a pantalla completa
 ```
 
 ## Permisos
 
-`tabs`, `tabGroups` (leer y recrear pestañas y grupos), `storage` + `unlimitedStorage` (sesiones y miniaturas), `alarms` (autoguardado), `favicon` (iconos de las webs), y acceso a todos los sitios, que Chrome exige para `captureVisibleTab`. La extensión no lee ni modifica el contenido de las páginas.
+`tabs`, `tabGroups` (leer y recrear pestañas y grupos), `storage` + `unlimitedStorage` (sesiones y miniaturas), `alarms` (autoguardado y mantenimiento), `favicon` (iconos de las webs), `bookmarks` (el archivo), `sessions` (ver qué tienes abierto en tus otros equipos), `contextMenus` (clic derecho), y acceso a todos los sitios, que Chrome exige para `captureVisibleTab` y que se usa también para leer la imagen de vista previa de una web. La extensión no lee ni modifica el contenido de las páginas que visitas.

@@ -2,6 +2,8 @@ import * as store from './lib/store.js';
 import * as cap from './lib/capture.js';
 import { snapshot, restoreSession } from './lib/sessions.js';
 import * as topics from './lib/topics.js';
+import * as archive from './lib/archive.js';
+import * as memory from './lib/memory.js';
 
 let job = null; // { kind, label, done, total, cancelled }
 
@@ -160,13 +162,139 @@ async function ungroupTopics() {
   return { ungrouped: n };
 }
 
-// ---------- autoguardado ----------
+// ---------- archivo ----------
+
+async function archiveWindow(windowId, name) {
+  const tabs = await chrome.tabs.query({ windowId });
+  const r = await archive.archiveTabs(tabs, { asWindow: true, name });
+  if (!r.count) throw new Error('No hay pestañas archivables en esta ventana.');
+  return r;
+}
+
+async function archiveStale() {
+  const s = await store.getSettings();
+  const days = s.archiveAfterDays || s.staleDays || 3;
+  const tabs = await memory.staleTabs(days);
+  if (!tabs.length) return { count: 0, skipped: 0 };
+  return archive.archiveTabs(tabs, { reason: 'viejas' });
+}
+
+/** Abre una carpeta del archivo como ventana (agrupada por temáticas, sin cargar todo). */
+async function openArchiveFolder(info) {
+  if (!info) throw new Error('No encuentro esa carpeta del archivo (¿se ha borrado o movido?).');
+  if (!info.links.length) throw new Error('Esa carpeta está vacía.');
+  const state = await topics.getTopicsState();
+  const win = topics.themedWindow([{ tabs: info.links.map((l) => ({ url: l.url, title: l.title })) }],
+    topics.compile(state), state.topics);
+  const r = await restoreSession({ windows: [win] }, { lazy: true });
+  const { removeOnReopen } = await store.getSettings();
+  if (removeOnReopen) {
+    if (info.isWindow) await archive.removeFolder(info.folder.id);
+    else for (const l of info.links) await archive.removeBookmark(l.id);
+    await archive.dropRecent(info.links.map((l) => l.url));
+  }
+  return r;
+}
+
+async function reopenUrls(urls) {
+  for (const url of urls) await chrome.tabs.create({ url, active: urls.length === 1 });
+  const { removeOnReopen } = await store.getSettings();
+  if (removeOnReopen) await archive.removeUrls(urls);
+  await archive.dropRecent(urls);
+  return { opened: urls.length };
+}
+
+async function closeTabs(tabs) {
+  const ids = tabs.map((t) => t.id);
+  if (ids.length) await chrome.tabs.remove(ids).catch(() => {});
+  return { closed: ids.length };
+}
+
+async function popupStats() {
+  const s = await store.getSettings();
+  const days = s.archiveAfterDays || s.staleDays || 3;
+  const [tabs, stale, dups, other, locked, recent, { lastArchive }] = await Promise.all([
+    chrome.tabs.query({ windowType: 'normal' }),
+    memory.staleTabs(days),
+    memory.duplicateTabs(),
+    s.warnOtherDevices ? memory.tabsAlsoOnOtherDevices() : [],
+    memory.getLocked(),
+    archive.getRecent(),
+    chrome.storage.local.get('lastArchive'),
+  ]);
+  const [cur] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  return {
+    tabs: tabs.length,
+    discarded: tabs.filter((t) => t.discarded).length,
+    stale: stale.length,
+    staleDays: days,
+    dups: dups.length,
+    other: other.length,
+    otherDevices: [...new Set(other.flatMap((o) => o.devices.map((d) => d.device)))],
+    currentLocked: !!cur && locked.has(cur.url),
+    currentUrl: cur?.url || '',
+    currentWindowId: cur?.windowId,
+    recent: recent.slice(0, 8),
+    lastArchive: lastArchive ? { ts: lastArchive.ts, count: lastArchive.tabs.length, reason: lastArchive.reason } : null,
+    settings: { suspendAfterMinutes: s.suspendAfterMinutes, archiveAfterDays: s.archiveAfterDays },
+  };
+}
+
+// ---------- mantenimiento periódico ----------
+
+async function housekeeping() {
+  if (job) return;
+  const s = await store.getSettings();
+  if (s.archiveAfterDays > 0) {
+    const tabs = await memory.staleTabs(s.archiveAfterDays);
+    if (tabs.length) {
+      const r = await archive.archiveTabs(tabs, { reason: 'automático' });
+      if (r.count) flashBadge(`-${r.count}`, '#2f6fed');
+    }
+  }
+  if (s.suspendAfterMinutes > 0) await memory.suspendIdle(s.suspendAfterMinutes);
+}
+
+// ---------- menú contextual ----------
+
+function setupMenus() {
+  chrome.contextMenus.removeAll(() => {
+    const contexts = ['page', 'action'];
+    chrome.contextMenus.create({ id: 'ts-archive-tab', title: 'Archivar esta pestaña', contexts });
+    chrome.contextMenus.create({ id: 'ts-archive-window', title: 'Archivar esta ventana', contexts });
+    chrome.contextMenus.create({ id: 'ts-lock', title: 'No archivar nunca esta página (activar/desactivar)', contexts });
+  });
+}
+
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  try {
+    if (!tab) return;
+    if (info.menuItemId === 'ts-archive-tab') {
+      const r = await archive.archiveTabs([tab], { reason: 'manual' });
+      flashBadge(r.count ? '✓' : '!', r.count ? '#1f9d55' : '#d23c3c');
+    } else if (info.menuItemId === 'ts-archive-window') {
+      await archiveWindow(tab.windowId);
+      flashBadge('✓', '#1f9d55');
+    } else if (info.menuItemId === 'ts-lock') {
+      const on = await memory.toggleLock(tab.url);
+      flashBadge(on ? '🔒' : '🔓', '#5f6368');
+    }
+  } catch (e) {
+    console.warn('[tab-saver]', e);
+    flashBadge('!', '#d23c3c');
+  }
+});
+
+// ---------- autoguardado y alarmas ----------
 
 async function setupAlarm() {
   const { autosaveMinutes } = await store.getSettings();
   await chrome.alarms.clear('autosave');
   if (autosaveMinutes > 0) {
     await chrome.alarms.create('autosave', { periodInMinutes: autosaveMinutes, delayInMinutes: autosaveMinutes });
+  }
+  if (!(await chrome.alarms.get('housekeeping'))) {
+    await chrome.alarms.create('housekeeping', { periodInMinutes: 5, delayInMinutes: 1 });
   }
 }
 
@@ -177,11 +305,12 @@ async function autoSave() {
 
 // ---------- eventos ----------
 
-chrome.runtime.onInstalled.addListener(() => { cap.clearLive(); setupAlarm(); });
+chrome.runtime.onInstalled.addListener(() => { cap.clearLive(); setupAlarm(); setupMenus(); });
 chrome.runtime.onStartup.addListener(() => { cap.clearLive(); setupAlarm(); });
 
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === 'autosave' && !job) autoSave().catch((e) => console.warn('[tab-saver] autoguardado', e));
+  if (a.name === 'housekeeping') housekeeping().catch((e) => console.warn('[tab-saver] mantenimiento', e));
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
@@ -221,6 +350,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     restore: () => restore(msg),
     groupTopics: () => groupOpenTabs(),
     ungroupTopics: () => ungroupTopics(),
+    stats: () => popupStats(),
+    archiveWindow: () => archiveWindow(msg.windowId, msg.name),
+    archiveStale: () => archiveStale(),
+    undoArchive: () => archive.undoLastArchive(),
+    suspendNow: () => memory.suspendIdle(0).then((n) => ({ suspended: n })),
+    closeDuplicates: () => memory.duplicateTabs().then(closeTabs),
+    closeOnOther: () => memory.tabsAlsoOnOtherDevices().then((l) => closeTabs(l.map((x) => x.tab))),
+    toggleLock: () => memory.toggleLock(msg.url).then((on) => ({ locked: on })),
+    reopen: () => reopenUrls(msg.urls),
+    openSpecial: () => archive.folderForSpecial(msg.url).then(openArchiveFolder),
+    openFolder: () => archive.folderById(msg.folderId).then(openArchiveFolder),
     cancel: () => { if (job) job.cancelled = true; return true; },
     job: () => publicJob(),
   };

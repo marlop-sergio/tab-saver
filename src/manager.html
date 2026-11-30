@@ -28,6 +28,8 @@
 
   <div class="layout">
     <aside class="side">
+      <ul id="nav"></ul>
+      <div class="side-label">Sesiones guardadas</div>
       <ul id="sessions"></ul>
       <div class="usage">
         <div class="usage-row"><span class="muted">Sync</span><span id="usageSync"></span></div>
@@ -45,6 +47,67 @@
         <span>Nombre de este equipo</span>
         <input class="input" id="sDevice" maxlength="40">
       </label>
+
+      <h3 class="s-sub">Memoria y archivo</h3>
+      <div class="field-row">
+        <label class="field">
+          <span>Suspender pestañas sin usar</span>
+          <select class="input" id="sSuspend">
+            <option value="0">Nunca</option>
+            <option value="30">Tras 30 min</option>
+            <option value="60">Tras 1 hora</option>
+            <option value="120">Tras 2 horas</option>
+            <option value="360">Tras 6 horas</option>
+            <option value="720">Tras 12 horas</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Archivar y cerrar sin usar</span>
+          <select class="input" id="sArchiveDays">
+            <option value="0">Nunca (solo avisar)</option>
+            <option value="1">Tras 1 día</option>
+            <option value="3">Tras 3 días</option>
+            <option value="7">Tras 7 días</option>
+            <option value="14">Tras 14 días</option>
+            <option value="30">Tras 30 días</option>
+          </select>
+        </label>
+      </div>
+      <label class="field">
+        <span>Avisar de pestañas viejas a partir de</span>
+        <select class="input" id="sStaleDays">
+          <option value="1">1 día</option>
+          <option value="3">3 días</option>
+          <option value="7">7 días</option>
+          <option value="14">14 días</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Nunca suspender ni archivar estos dominios <span class="muted">(uno por línea)</span></span>
+        <textarea class="input mono" id="sExcluded" rows="4" spellcheck="false"></textarea>
+      </label>
+      <p class="muted">Tampoco se tocan las pestañas fijadas, las que suenan, las activas, las de incógnito ni las que bloquees desde el popup o con clic derecho.</p>
+      <div class="field-row">
+        <label class="field">
+          <span>Carpeta de marcadores del archivo</span>
+          <input class="input" id="sRootName" maxlength="40">
+        </label>
+        <label class="field">
+          <span>Ubicación</span>
+          <select class="input" id="sRootLocation">
+            <option value="bar">Barra de marcadores</option>
+            <option value="other">Otros marcadores</option>
+          </select>
+        </label>
+      </div>
+      <label class="check"><input type="checkbox" id="sRemoveOnReopen">
+        <span>Al reabrir algo del archivo, sacarlo del archivo<br><span class="muted">Así no queda pendiente en tus otros equipos. Si se vuelve a quedar vieja, se archiva otra vez.</span></span></label>
+      <label class="check"><input type="checkbox" id="sOg">
+        <span>Vistas previas de la web cuando no hay miniatura<br><span class="muted">Usa la imagen que la propia web publica para compartir. Se pide sin cookies.</span></span></label>
+      <label class="check"><input type="checkbox" id="sOther">
+        <span>Marcar pestañas abiertas también en tus otros equipos<br><span class="muted">Requiere tener activada en Chrome la sincronización de pestañas abiertas.</span></span></label>
+
+      <h3 class="s-sub">Sesiones y miniaturas</h3>
       <label class="check"><input type="checkbox" id="sAutoCapture">
         <span>Capturar miniaturas automáticamente<br><span class="muted">Fotografía cada pestaña cuando la miras y termina de cargar.</span></span></label>
       <label class="check"><input type="checkbox" id="sIncludeDiscarded">

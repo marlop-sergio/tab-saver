@@ -9,7 +9,7 @@
 
 .layout { display: grid; grid-template-columns: 300px 1fr; min-height: calc(100vh - 62px); }
 .side { border-right: 1px solid var(--line); padding: 12px; display: flex; flex-direction: column; gap: 12px; position: sticky; top: 62px; height: calc(100vh - 62px); overflow: auto; }
-#sessions { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+#nav, #sessions { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .s-item { display: grid; gap: 2px; padding: 9px 10px; border-radius: 9px; cursor: pointer; border: 1px solid transparent; }
 .s-item:hover { background: var(--panel); }
 .s-item.sel { background: var(--panel); border-color: var(--line); box-shadow: var(--shadow); }
@@ -76,6 +76,31 @@ dialog::backdrop { background: rgba(0, 0, 0, .35); }
 .field { display: grid; gap: 6px; font-weight: 600; }
 .field .input { font-weight: 400; }
 .settings-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; }
+
+/* ajustes */
+.settings { max-height: calc(100vh - 60px); overflow: auto; }
+.s-sub { margin: 6px 0 -4px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mono { font: 12.5px/1.4 ui-monospace, Consolas, monospace; resize: vertical; }
+
+/* barra lateral: archivo */
+.side-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 8px 10px 2px; }
+.s-item.archive .s-name::before { content: "📚 "; }
+
+/* archivo */
+.card .del {
+  position: absolute; top: 6px; left: 6px; width: 24px; height: 24px; border-radius: 50%; border: 0;
+  background: color-mix(in srgb, var(--panel), transparent 10%); color: var(--muted); cursor: pointer;
+  display: none; place-items: center; font-size: 14px; box-shadow: var(--shadow);
+}
+.card:hover .del { display: grid; }
+.card .del:hover { color: var(--danger); }
+.when { white-space: nowrap; }
+.group-title { margin: 30px 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.thumb > img.og { object-fit: cover; object-position: center; }
+.other-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
+.open-dot + .other-dot, .host + .other-dot { margin-left: auto; }
+.open-dot ~ .other-dot { margin-left: 0; }
 
 /* ventana / pestaña abierta ahora */
 .win-title { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 3px 8px; margin-left: -8px; border-radius: 8px; cursor: pointer; color: inherit; }
