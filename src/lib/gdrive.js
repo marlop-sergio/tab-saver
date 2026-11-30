@@ -15,6 +15,10 @@ export const SCOPES = [
 const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 
+// Cliente OAuth de tipo «Aplicación web» (público por diseño: el flujo implícito
+// no usa secreto). Redirección autorizada: https://<id-extensión>.chromiumapp.org/
+const BUILTIN_WEB_CLIENT_ID = '355586503591-gh29q53u3ptha5htmi0fbgcntv766fdg.apps.googleusercontent.com';
+
 export class NotConfiguredError extends Error {}
 export class AuthError extends Error {}
 
@@ -23,9 +27,23 @@ const manifestClientId = () => {
   return /\.apps\.googleusercontent\.com$/.test(id) ? id : '';
 };
 
-export async function webClientId() {
+/** Client ID web elegido en Ajustes (avanzado), si lo hay. */
+export async function customWebClientId() {
   const { settings } = await chrome.storage.local.get('settings');
-  return (settings?.driveWebClientId || '').trim();
+  const id = (settings?.driveWebClientId || '').trim();
+  // El de tipo «Extensión de Chrome» no sirve para el flujo web: se ignora
+  return id && id !== manifestClientId() ? id : '';
+}
+
+export async function webClientId() {
+  return (await customWebClientId()) || BUILTIN_WEB_CLIENT_ID;
+}
+
+/** ¿Es Google Chrome? (Brave, Edge, Opera… no implementan getAuthToken con Google) */
+function isGoogleChrome() {
+  if (globalThis.navigator?.brave) return false;
+  const brands = globalThis.navigator?.userAgentData?.brands || [];
+  return brands.some((b) => b.brand === 'Google Chrome');
 }
 
 export async function isConfigured() {
@@ -70,17 +88,33 @@ async function tokenViaWebFlow(interactive) {
   return token;
 }
 
-/** 'web' si hay un client_id web configurado en Ajustes (tiene prioridad), si no 'chrome'. */
+/**
+ * Método de acceso:
+ *  - 'web' si hay un client_id web en Ajustes, si no es Google Chrome, o si el
+ *    método nativo de Chrome ya falló antes en este navegador;
+ *  - 'chrome' (getAuthToken, sin ventanas) en Google Chrome.
+ */
 async function mode() {
-  if (await webClientId()) return 'web';
-  if (manifestClientId()) return 'chrome';
-  return null;
+  if (await customWebClientId()) return 'web';
+  if (!manifestClientId() || !isGoogleChrome()) return (await webClientId()) ? 'web' : null;
+  const { authMode } = await chrome.storage.local.get('authMode');
+  return authMode === 'web' ? 'web' : 'chrome';
 }
 
 export async function getToken(interactive = false) {
   const m = await mode();
   if (m === 'web') return tokenViaWebFlow(interactive);
-  if (m === 'chrome') return tokenViaIdentity(interactive);
+  if (m === 'chrome') {
+    try {
+      return await tokenViaIdentity(interactive);
+    } catch (e) {
+      // Si el método nativo falla al conectar, se pasa al flujo web y se recuerda
+      if (!interactive) throw e;
+      console.warn('[tab-saver] getAuthToken falló, se usa el flujo web:', e?.message);
+      await chrome.storage.local.set({ authMode: 'web' });
+      return tokenViaWebFlow(true);
+    }
+  }
   throw new NotConfiguredError('Falta el client_id de Google (ver README → «Conectar con Google Drive»).');
 }
 
