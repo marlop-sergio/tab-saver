@@ -193,16 +193,33 @@ export async function saveSession(session, { preferSync } = {}) {
   parts.forEach((p, i) => (items[`d:${id}:${i}`] = p));
 
   let where = 'local';
+  const evicted = [];
   if (preferSync) {
     try {
-      const syncKeys = await keysOf(chrome.storage.sync);
-      const own = syncKeys.filter((k) => k === `m:${id}` || k.startsWith(`d:${id}:`));
-      const inUse = await chrome.storage.sync.getBytesInUse(null);
-      const ownBytes = own.length ? await chrome.storage.sync.getBytesInUse(own) : 0;
       const need = Object.entries(items).reduce((s, [k, v]) => s + itemBytes(k, v), 0);
-      const fitsItems = syncKeys.length - own.length + Object.keys(items).length <= SYNC_MAX_ITEMS;
-      const fitsBytes = inUse - ownBytes + need <= SYNC_QUOTA * SYNC_SAFETY;
-      if (fitsItems && fitsBytes) {
+      const fits = async () => {
+        const syncKeys = await keysOf(chrome.storage.sync);
+        const own = syncKeys.filter((k) => k === `m:${id}` || k.startsWith(`d:${id}:`));
+        const inUse = await chrome.storage.sync.getBytesInUse(null);
+        const ownBytes = own.length ? await chrome.storage.sync.getBytesInUse(own) : 0;
+        return syncKeys.length - own.length + Object.keys(items).length <= SYNC_MAX_ITEMS
+          && inUse - ownBytes + need <= SYNC_QUOTA * SYNC_SAFETY;
+      };
+      let ok = await fits();
+      // Si no cabe, se hace sitio pasando a local las sesiones sincronizadas
+      // más antiguas (primero los autoguardados): la más nueva es la que
+      // interesa tener en los otros equipos.
+      if (!ok && need <= SYNC_QUOTA * SYNC_SAFETY * 0.9) {
+        const olds = (await listSessions())
+          .filter((s) => s.where === 'sync' && s.id !== id)
+          .sort((a, b) => Number(b.auto) - Number(a.auto) || (a.updated || a.created) - (b.updated || b.created));
+        for (const m of olds) {
+          await moveToLocal(m);
+          evicted.push(m.name);
+          if ((ok = await fits())) break;
+        }
+      }
+      if (ok) {
         await chrome.storage.sync.set(items);
         where = 'sync';
       }
@@ -214,7 +231,16 @@ export async function saveSession(session, { preferSync } = {}) {
 
   await purge(id, where === 'sync' ? 'local' : 'sync');
   await removeExtraChunks(id, where, parts.length);
-  return { ...meta, where };
+  return { ...meta, where, evicted };
+}
+
+/** Pasa una sesión de sync a local (para liberar cuota). */
+async function moveToLocal(meta) {
+  const keys = [`m:${meta.id}`, ...Array.from({ length: meta.chunks }, (_, i) => `d:${meta.id}:${i}`)];
+  const items = await chrome.storage.sync.get(keys);
+  if (Object.keys(items).length !== keys.length) return; // incompleta: se deja como está
+  await chrome.storage.local.set(items);
+  await chrome.storage.sync.remove(keys);
 }
 
 export async function renameSession(meta, name) {

@@ -178,7 +178,7 @@ saveBtn.addEventListener('click', async () => {
     const meta = await send('save', { name: nameEl.value.trim(), captureAll: captureEl.checked });
     nameEl.value = '';
     toast(meta.where === 'sync'
-      ? `Guardadas ${meta.tabs} pestañas · sincronizada`
+      ? `Guardadas ${meta.tabs} pestañas · sincronizada${meta.evicted?.length ? ` (${plural(meta.evicted.length, 'sesión antigua pasa', 'sesiones antiguas pasan')} a solo local)` : ''}`
       : `Guardadas ${meta.tabs} pestañas · solo local (no cabe en sync)`);
     renderList();
     renderUsage();

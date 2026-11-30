@@ -384,8 +384,9 @@ async function renderArchive(token) {
     sections.push(h('h2', { class: 'group-title' }, 'Ventanas archivadas'));
     for (const w of wins) {
       const links = q && !w.folder.title.toLowerCase().includes(q) ? w.links.filter(m) : w.links;
-      sections.push(h('section', { class: 'window' },
-        h('header', { class: 'win-head' },
+      sections.push(foldSection({
+        key: `aw:${w.folder.title}`, label: w.folder.title, count: links.length,
+        head: h('header', { class: 'win-head' },
           h('h3', {}, w.folder.title),
           h('span', { class: 'muted' }, `${plural(w.links.length, 'pestaña', 'pestañas')} · ${ago(w.folder.dateAdded)}`),
           h('button', { class: 'btn small primary', onclick: (e) => openFolder(w.folder.id, w.links.length, e.currentTarget) }, 'Abrir ventana'),
@@ -393,7 +394,8 @@ async function renderArchive(token) {
             class: 'btn small danger', style: 'margin-left:0',
             onclick: () => confirm(`¿Eliminar «${w.folder.title}» del archivo? Se borrará también en tus otros equipos.`) && archive.removeFolder(w.folder.id),
           }, 'Eliminar')),
-        h('div', { class: 'grid' }, ...links.map((l) => archiveCard(l, thumbs[l.url])))));
+        cards: () => links.map((l) => archiveCard(l, thumbs[l.url])),
+      }));
     }
   }
 
@@ -406,23 +408,112 @@ async function renderArchive(token) {
     for (const t of tfolders) {
       const topic = tstate.topics.find((x) => x.name === t.folder.title);
       const links = t.links.filter(m);
-      sections.push(h('section', { class: 'window' },
-        h('header', { class: 'win-head topic-head', style: `--tc:${topicColor(topic)}` },
+      sections.push(foldSection({
+        key: `topic:${t.folder.title}`, label: t.folder.title, count: links.length, color: topicColor(topic),
+        head: h('header', { class: 'win-head topic-head', style: `--tc:${topicColor(topic)}` },
           h('h3', {}, h('span', { class: 'dot' }), t.folder.title),
           h('span', { class: 'muted' }, plural(t.links.length, 'enlace', 'enlaces')),
           h('button', { class: 'btn small', onclick: (e) => openFolder(t.folder.id, t.links.length, e.currentTarget) }, 'Abrir todo')),
-        h('div', { class: 'grid' }, ...links.map((l) => archiveCard(l, thumbs[l.url])))));
+        cards: () => links.map((l) => archiveCard(l, thumbs[l.url])),
+      }));
     }
   }
 
   const loose = data.loose.filter(m);
   if (loose.length) {
-    sections.push(h('section', { class: 'window' },
-      h('header', { class: 'win-head' }, h('h3', {}, 'Sueltos en la carpeta')),
-      h('div', { class: 'grid' }, ...loose.map((l) => archiveCard(l, thumbs[l.url])))));
+    sections.push(foldSection({
+      key: 'aloose', label: 'Sueltos', count: loose.length,
+      head: h('header', { class: 'win-head' }, h('h3', {}, 'Sueltos en la carpeta')),
+      cards: () => loose.map((l) => archiveCard(l, thumbs[l.url])),
+    }));
   }
   if (!sections.length) sections.push(h('div', { class: 'empty' }, h('p', {}, 'Nada en el archivo coincide con la búsqueda.')));
-  detail.replaceChildren(head, ...sections);
+  const nav = enhanceSections(sections);
+  detail.replaceChildren(head, ...(nav ? [nav] : []), ...sections);
+}
+
+// ---------- secciones plegables y navegador ----------
+
+let collapsed = new Set();
+try { collapsed = new Set(JSON.parse(localStorage.getItem('collapsed') || '[]')); } catch {}
+const saveCollapsed = () => {
+  try { localStorage.setItem('collapsed', JSON.stringify([...collapsed].slice(-500))); } catch {}
+};
+
+/** Sección plegable; las tarjetas se generan solo al desplegarla. */
+function foldSection({ key, label, count, color, head, cards }) {
+  const grid = h('div', { class: 'grid' });
+  const sec = h('section', {
+    class: 'window', 'data-key': key, 'data-label': label, 'data-count': String(count), 'data-color': color || null,
+  }, head, grid);
+  sec._fill = () => {
+    if (sec._filled) return;
+    grid.replaceChildren(...cards());
+    sec._filled = true;
+  };
+  if (!collapsed.has(key)) sec._fill();
+  return sec;
+}
+
+function setCollapsed(sec, on) {
+  if (!on) sec._fill?.();
+  sec.classList.toggle('collapsed', on);
+  sec.querySelector('.chev')?.setAttribute('aria-expanded', String(!on));
+  if (on) collapsed.add(sec.dataset.key); else collapsed.delete(sec.dataset.key);
+}
+
+let navObserver = null;
+
+/** Añade el plegado a las secciones y devuelve la barra de navegación (o null). */
+function enhanceSections(list) {
+  const secs = list.filter((s) => s?.dataset?.key);
+  for (const sec of secs) {
+    const head = sec.querySelector('.win-head');
+    const chev = h('button', { class: 'chev', 'aria-label': 'Plegar o desplegar', 'aria-expanded': 'true' }, '▾');
+    head.prepend(chev);
+    head.classList.add('foldable');
+    head.addEventListener('click', (e) => {
+      const btn = e.target.closest('button, a, input');
+      if (btn && btn !== chev) return; // los botones de la cabecera hacen lo suyo
+      setCollapsed(sec, !sec.classList.contains('collapsed'));
+      saveCollapsed();
+    });
+    if (collapsed.has(sec.dataset.key)) setCollapsed(sec, true);
+  }
+  navObserver?.disconnect();
+  if (secs.length < 2) return null;
+
+  const chips = secs.map((sec) =>
+    h('button', {
+      class: 'nchip', title: `Ir a «${sec.dataset.label}»`,
+      style: sec.dataset.color ? `--tc:${sec.dataset.color}` : null,
+      onclick: () => {
+        setCollapsed(sec, false);
+        saveCollapsed();
+        sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      },
+    },
+      sec.dataset.color ? h('span', { class: 'dot' }) : null,
+      h('span', { class: 'nlabel' }, sec.dataset.label),
+      h('span', { class: 'ncount' }, sec.dataset.count)));
+
+  const all = (on) => { for (const s of secs) setCollapsed(s, on); saveCollapsed(); };
+  const nav = h('nav', { class: 'tnav', 'aria-label': 'Ir a una sección' },
+    h('div', { class: 'tnav-chips' }, ...chips),
+    h('div', { class: 'tnav-actions' },
+      h('button', { class: 'btn small ghost', title: 'Plegar todas las secciones', onclick: () => all(true) }, 'Plegar todo'),
+      h('button', { class: 'btn small ghost', title: 'Desplegar todas las secciones', onclick: () => all(false) }, 'Desplegar todo')));
+
+  // Resalta en la barra la sección que estás viendo
+  navObserver = new IntersectionObserver((entries) => {
+    for (const en of entries) {
+      if (!en.isIntersecting) continue;
+      const i = secs.indexOf(en.target);
+      chips.forEach((c, j) => c.classList.toggle('on', j === i));
+    }
+  }, { rootMargin: '-150px 0px -65% 0px' });
+  secs.forEach((s) => navObserver.observe(s));
+  return nav;
 }
 
 // Refresco cuando cambian los marcadores (también los que llegan de otros equipos)
@@ -504,8 +595,9 @@ async function renderDetail() {
     const tabs = w.tabs.map((t, ti) => ({ t, ti })).filter(({ t }) => matches(t, q));
     if (q && !tabs.length) return null;
     const ow = openWins[wi];
-    return h('section', { class: 'window' },
-      h('header', { class: 'win-head' },
+    return foldSection({
+      key: `win:${meta.id}:${wi}`, label: `V${wi + 1}`, count: tabs.length,
+      head: h('header', { class: 'win-head' },
         ow
           ? h('button', {
             class: 'win-title open',
@@ -525,20 +617,24 @@ async function renderDetail() {
             },
           }, ow ? 'Abrir copia' : 'Restaurar ventana')
           : null),
-      h('div', { class: 'grid' }, ...tabs.map(({ t, ti }) => tabCard(t, w, wi, ti, shots[`${wi}:${ti}`]))),
-    );
+      cards: () => tabs.map(({ t, ti }) => tabCard(t, w, wi, ti, shots[`${wi}:${ti}`])),
+    });
   });
 
-  detail.replaceChildren(head, ...notices, ...sections.filter(Boolean));
+  const secs = sections.filter(Boolean);
+  const nav = enhanceSections(secs);
+  detail.replaceChildren(head, ...(nav ? [nav] : []), ...notices, ...secs);
 }
 
 function topicSections(meta, session, shots, q) {
   const items = [];
   session.windows.forEach((w, wi) =>
     w.tabs.forEach((t, ti) => { if (matches(t, q)) items.push({ t, w, wi, ti }); }));
-  return topics.bucketize(items, classify, tstate.topics, (x) => x.t).map((b) =>
-    h('section', { class: 'window' },
-      h('header', { class: 'win-head topic-head', style: `--tc:${topicColor(b.topic.id === topics.UNCLASSIFIED.id ? null : b.topic)}` },
+  return topics.bucketize(items, classify, tstate.topics, (x) => x.t).map((b) => {
+    const color = topicColor(b.topic.id === topics.UNCLASSIFIED.id ? null : b.topic);
+    return foldSection({
+      key: `topic:${b.topic.name}`, label: b.topic.name, count: b.items.length, color,
+      head: h('header', { class: 'win-head topic-head', style: `--tc:${color}` },
         h('h3', {}, h('span', { class: 'dot' }), b.topic.name),
         h('span', { class: 'muted' }, plural(b.items.length, 'pestaña', 'pestañas')),
         h('button', {
@@ -546,8 +642,9 @@ function topicSections(meta, session, shots, q) {
           title: 'Abre estas pestañas en una ventana nueva',
           onclick: (e) => restoreThemed(meta, b.topic.id, e.currentTarget),
         }, 'Abrir en ventana')),
-      h('div', { class: 'grid' }, ...b.items.map(({ t, w, wi, ti }) => tabCard(t, w, wi, ti, shots[`${wi}:${ti}`]))),
-    ));
+      cards: () => b.items.map(({ t, w, wi, ti }) => tabCard(t, w, wi, ti, shots[`${wi}:${ti}`])),
+    });
+  });
 }
 
 // ---------- acciones ----------
@@ -882,7 +979,7 @@ $('#saveNow').addEventListener('click', async (e) => {
   try {
     const meta = await send('save', {});
     selected = meta.id;
-    toast(meta.where === 'sync' ? `Guardadas ${meta.tabs} pestañas · sincronizada` : `Guardadas ${meta.tabs} pestañas · solo local`);
+    toast(meta.where === 'sync' ? `Guardadas ${meta.tabs} pestañas · sincronizada${meta.evicted?.length ? ` (${plural(meta.evicted.length, 'sesión antigua pasa', 'sesiones antiguas pasan')} a solo local)` : ''}` : `Guardadas ${meta.tabs} pestañas · solo local`);
   } catch (err) {
     toast(err.message, 'error');
   } finally {
