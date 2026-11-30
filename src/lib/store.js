@@ -168,8 +168,12 @@ async function removeExtraChunks(id, where, count) {
  * session: { id, name, created, device, deviceId, auto, thumbs, windows: [...] }
  * Devuelve los metadatos con `where`.
  */
-export async function saveSession(session, { preferSync } = {}) {
-  if (preferSync === undefined) preferSync = (await getSettings()).preferSync;
+export async function saveSession(session, { preferSync, keepUpdated = false } = {}) {
+  if (preferSync === undefined) {
+    // Con Google Drive conectado, las sesiones van por Drive y no gastan la cuota de sync
+    const [{ preferSync: pref }, { cloud }] = await Promise.all([getSettings(), chrome.storage.local.get('cloud')]);
+    preferSync = pref && !cloud?.connected;
+  }
   const { id } = session;
   const payload = await compress(JSON.stringify(pack(session.windows)));
   const parts = [];
@@ -180,7 +184,7 @@ export async function saveSession(session, { preferSync } = {}) {
     id,
     name: session.name || 'Sesión',
     created: session.created || Date.now(),
-    updated: Date.now(),
+    updated: keepUpdated && session.updated ? session.updated : Date.now(),
     device: session.device || '',
     deviceId: session.deviceId || '',
     auto: !!session.auto,
@@ -248,7 +252,7 @@ export async function renameSession(meta, name) {
   const k = `m:${meta.id}`;
   const cur = (await area.get(k))[k];
   if (!cur) throw new Error('Sesión no encontrada');
-  await area.set({ [k]: { ...cur, name: name.trim() || cur.name } });
+  await area.set({ [k]: { ...cur, name: name.trim() || cur.name, updated: Date.now() } });
 }
 
 export async function deleteSession(meta) {

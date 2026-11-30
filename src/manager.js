@@ -4,7 +4,8 @@ import {
 } from './lib/ui.js';
 import * as topics from './lib/topics.js';
 import * as archive from './lib/archive.js';
-import { lazyPreview } from './lib/preview.js';
+import { lazyPreview, setFirstSource } from './lib/preview.js';
+import * as cloud from './lib/cloud.js';
 import { otherDevicesTabs, normUrl } from './lib/memory.js';
 
 const ARCHIVE = '__archive';
@@ -13,6 +14,7 @@ let sessions = [];
 let selected = initialHash && initialHash !== 'topics' ? initialHash : ARCHIVE;
 let settings = { ...store.DEFAULT_SETTINGS };
 let archiveCount = null;
+let driveOn = false;
 let query = '';
 let renderToken = 0;
 const cache = new Map(); // id -> { updated, session }
@@ -108,6 +110,11 @@ async function renderUsage() {
   $('#usageBar').style.width = pct + '%';
   $('#usageMeter').classList.toggle('hot', pct > 80);
   $('#usageLocal').textContent = fmtBytes(u.localBytes);
+  const st = await send('cloudStatus').catch(() => null);
+  const el = $('#usageDrive');
+  if (!st?.connected) el.textContent = 'No conectado';
+  else if (st.lastError) { el.textContent = 'Error'; el.title = st.lastError; }
+  else el.textContent = st.lastSync ? `Sincronizado ${new Intl.RelativeTimeFormat('es', { numeric: 'auto' }).format(-Math.round((Date.now() - st.lastSync) / 60000), 'minute')}` : 'Conectado';
 }
 
 // ---------- temática de cada pestaña ----------
@@ -201,7 +208,7 @@ function liveDots(url) {
 function thumbBox(url, img) {
   if (img) return h('div', { class: 'thumb' }, h('img', { src: img, alt: '', loading: 'lazy' }));
   const box = h('div', { class: 'thumb' }, h('div', { class: 'ph' }, h('img', { src: favicon(url, 64), alt: '' })));
-  if (settings.ogPreviews) lazyPreview(box, url);
+  if (settings.ogPreviews || driveOn) lazyPreview(box, url, { og: settings.ogPreviews });
   return box;
 }
 
@@ -554,7 +561,7 @@ async function renderDetail() {
     class: 'name-input', value: meta.name, maxlength: '80', 'aria-label': 'Nombre de la sesión',
     onkeydown: (e) => e.key === 'Enter' && e.currentTarget.blur(),
     onchange: async (e) => {
-      try { await store.renameSession(meta, e.target.value); } catch (err) { toast(err.message, 'error'); }
+      try { await store.renameSession(meta, e.target.value); send('cloudSoon').catch(() => {}); } catch (err) { toast(err.message, 'error'); }
     },
   });
 
@@ -690,6 +697,7 @@ async function remove(meta) {
   if (!confirm(`¿Eliminar «${meta.name}»? Se borrará también en tus otros equipos.`)) return;
   await store.deleteSession(meta);
   cache.delete(meta.id);
+  send('cloudSoon').catch(() => {});
   toast('Sesión eliminada');
 }
 
@@ -786,7 +794,88 @@ async function openSettings() {
   $('#sRemoveOnReopen').checked = s.removeOnReopen;
   $('#sOg').checked = s.ogPreviews;
   $('#sOther').checked = s.warnOtherDevices;
+  $('#sWebClientId').value = s.driveWebClientId || '';
+  $('#redirectUri').textContent = chrome.identity?.getRedirectURL?.() || '';
   $('#settings').showModal();
+  renderDrive();
+}
+
+// ---------- Google Drive ----------
+
+const fmtAgo = (ts) => new Intl.RelativeTimeFormat('es', { numeric: 'auto' })
+  .format(-Math.round((Date.now() - ts) / 60000), 'minute');
+
+async function renderDrive() {
+  const st = await send('cloudStatus').catch((e) => ({ error: e.message }));
+  driveOn = !!st.connected;
+  setFirstSource(driveOn ? cloud.getThumb : null);
+  const status = $('#driveStatus');
+  if (!st.configured) {
+    status.textContent = 'Falta configurar el acceso a Google (client_id). En cuanto esté, podrás conectar tu Drive aquí.';
+  } else if (!st.connected) {
+    status.textContent = 'No conectado. Al conectar, tus sesiones, miniaturas y una copia diaria se guardan en una carpeta oculta de tu propio Google Drive, que solo ve esta extensión.';
+  } else {
+    status.textContent = st.lastError
+      ? `Conectado, pero la última sincronización falló: ${st.lastError}`
+      : `Conectado · ${st.lastSync ? 'última sincronización ' + fmtAgo(st.lastSync) : 'sin sincronizar todavía'}${st.lastBackup ? ' · copia del ' + st.lastBackup : ''}`;
+  }
+  $('#driveConnect').hidden = !!st.connected;
+  $('#driveConnect').disabled = !st.configured;
+  $('#driveSync').hidden = !st.connected;
+  $('#driveDisconnect').hidden = !st.connected;
+  $('#driveThumbsRow').hidden = !st.connected;
+  $('#driveThumbs').checked = st.thumbs !== false;
+  $('#driveBackupsBox').hidden = !st.connected;
+}
+
+async function driveAction(btn, fn, ok) {
+  btn.disabled = true;
+  try {
+    const r = await fn();
+    if (ok) toast(typeof ok === 'function' ? ok(r) : ok);
+  } catch (e) {
+    toast(e.message, 'error');
+  } finally {
+    btn.disabled = false;
+    renderDrive();
+    renderUsage();
+  }
+}
+
+const syncMsg = (r) => (r?.skipped ? 'Drive no está conectado'
+  : `Sincronizado: ${r.uploaded} subidas, ${r.downloaded} descargadas${r.deletedHere || r.deletedThere ? `, ${r.deletedHere + r.deletedThere} borradas` : ''}${r.thumbsUploaded ? ` · ${r.thumbsUploaded} miniaturas subidas` : ''}`);
+
+function bindDrive() {
+  $('#driveConnect').addEventListener('click', (e) => driveAction(e.currentTarget, () => send('cloudConnect'), syncMsg));
+  $('#driveSync').addEventListener('click', (e) => driveAction(e.currentTarget, () => send('cloudSync'), syncMsg));
+  $('#driveDisconnect').addEventListener('click', (e) => {
+    if (!confirm('¿Desconectar Google Drive en este equipo? Lo que ya está en tu Drive no se borra.')) return;
+    driveAction(e.currentTarget, () => send('cloudDisconnect'), 'Drive desconectado');
+  });
+  $('#driveThumbs').addEventListener('change', (e) => send('cloudThumbs', { on: e.target.checked }).catch(() => {}));
+  $('#sWebClientId').addEventListener('change', (e) =>
+    store.setSettings({ driveWebClientId: e.target.value.trim() }).then(renderDrive));
+  $('#driveBackupsBox').addEventListener('toggle', async (e) => {
+    if (!e.target.open) return;
+    const ul = $('#driveBackups');
+    ul.replaceChildren(h('li', { class: 'muted' }, 'Cargando…'));
+    try {
+      const list = await send('cloudBackups');
+      ul.replaceChildren(...(list.length ? list.map((b) =>
+        h('li', {},
+          h('span', {}, `${b.day} · ${fmtBytes(b.size)}`),
+          h('button', {
+            type: 'button', class: 'btn small',
+            onclick: (ev) => {
+              if (!confirm(`¿Restaurar la copia del ${b.day}? Se recuperan sus sesiones (sustituyendo las del mismo nombre interno) y sus temáticas.`)) return;
+              driveAction(ev.currentTarget, () => send('cloudRestore', { id: b.id }),
+                (r) => `Restauradas ${r.sessions} sesiones y ${r.topics} temáticas de la copia del ${r.day}`);
+            },
+          }, 'Restaurar'))) : [h('li', { class: 'muted' }, 'Todavía no hay copias.')]));
+    } catch (err) {
+      ul.replaceChildren(h('li', { class: 'error' }, err.message));
+    }
+  });
 }
 
 /** Renombra o mueve la carpeta del archivo cuando cambian esos ajustes. */
@@ -995,6 +1084,7 @@ $('#importFile').addEventListener('change', async (e) => {
 $('#exportAll').addEventListener('click', () => exportSessions(sessions));
 $('#settingsBtn').addEventListener('click', openSettings);
 bindSettings();
+bindDrive();
 
 let searchTimer;
 $('#search').addEventListener('input', (e) => {
@@ -1029,6 +1119,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }, 300);
 });
 
-store.getSettings().then((s) => { settings = s; }).then(loadTopics).then(loadSessions).then(() => {
+store.getSettings().then((s) => { settings = s; })
+  .then(() => send('cloudStatus').then((st) => { driveOn = !!st.connected; setFirstSource(driveOn ? cloud.getThumb : null); }).catch(() => {}))
+  .then(loadTopics).then(loadSessions).then(() => {
   if (initialHash === 'topics') openTopics();
 });

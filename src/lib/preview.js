@@ -103,29 +103,41 @@ export function previewFor(url) {
   return mem.get(url);
 }
 
-// Carga perezosa: solo se piden las vistas previas de las tarjetas visibles
+// Fuente prioritaria opcional (las miniaturas reales guardadas en Google Drive)
+let firstSource = null;
+export function setFirstSource(fn) { firstSource = fn; }
+
+function fill(box, src, cls) {
+  if (!src || !box.isConnected) return;
+  const el = new Image();
+  el.alt = '';
+  if (cls) el.className = cls;
+  el.referrerPolicy = 'no-referrer';
+  el.onload = () => box.replaceChildren(el);
+  el.src = src;
+}
+
+// Carga perezosa: solo se buscan imágenes para las tarjetas visibles
 const observer = typeof IntersectionObserver !== 'undefined'
   ? new IntersectionObserver((entries) => {
     for (const e of entries) {
       if (!e.isIntersecting) continue;
       observer.unobserve(e.target);
       const box = e.target;
-      previewFor(box.dataset.url).then((img) => {
-        if (!img || !box.isConnected) return;
-        const el = new Image();
-        el.alt = '';
-        el.className = 'og';
-        el.referrerPolicy = 'no-referrer';
-        el.onload = () => box.replaceChildren(el);
-        el.src = img;
+      const url = box.dataset.url;
+      const og = box.dataset.og === '1';
+      Promise.resolve(firstSource ? firstSource(url).catch(() => null) : null).then((real) => {
+        if (real) return fill(box, real, '');
+        if (og) previewFor(url).then((img) => fill(box, img, 'og'));
       });
     }
   }, { rootMargin: '300px' })
   : null;
 
-/** Marca un contenedor de miniatura para rellenarlo con la vista previa al hacerse visible. */
-export function lazyPreview(box, url) {
+/** Rellena el contenedor al hacerse visible: miniatura de Drive y, si no, vista previa de la web. */
+export function lazyPreview(box, url, { og = true } = {}) {
   if (!observer) return;
   box.dataset.url = url;
+  box.dataset.og = og ? '1' : '0';
   observer.observe(box);
 }

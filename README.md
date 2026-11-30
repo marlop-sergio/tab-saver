@@ -80,7 +80,35 @@ Chrome solo deja fotografiar la pestaña **visible** de cada ventana (máximo 2 
 
 `chrome.storage.sync` permite **100 KB en total** por extensión. Los datos se comprimen (deflate) y se trocean en claves de 7 KB, así que caben del orden de **miles de pestañas** en total (en pruebas, 500 pestañas ≈ 12 KB). Si una sesión no cabe, se guarda **solo en local** y se marca como «Local».
 
-Las **miniaturas no se sincronizan** (pesarían megas): se quedan en el equipo donde se capturaron. Donde no hay miniatura, el gestor muestra la **imagen de vista previa que publica la propia web** (`og:image`; YouTube se resuelve sin descargar la página). Se pide sin cookies y se guarda en caché; se puede desactivar en Ajustes. La sincronización de miniaturas reales vía Google Drive está prevista para la 1.3.
+Sin Google Drive, las **miniaturas no se sincronizan** (pesarían megas): se quedan en el equipo donde se capturaron. Donde no hay miniatura, el gestor muestra la **imagen de vista previa que publica la propia web** (`og:image`; YouTube se resuelve sin descargar la página). Se pide sin cookies y se guarda en caché; se puede desactivar en Ajustes. Con Google Drive conectado, las miniaturas reales se ven en todos tus equipos.
+
+## Google Drive (opcional)
+
+**Ajustes → Google Drive → «Conectar con Google Drive»**. A partir de ahí, cada 15 minutos y tras cada guardado:
+
+- Las **sesiones** se sincronizan entre tus equipos por Drive (sin el límite de 100 KB). Altas, cambios y borrados en ambos sentidos; si hay conflicto gana la versión más reciente.
+- Las **miniaturas** se suben (una por URL, sin duplicados) y se descargan al verlas en otro equipo. Las que ya no usa ninguna sesión ni el archivo se borran.
+- Una **copia de seguridad diaria** (sesiones + temáticas), guardando los últimos 7 días, restaurable desde Ajustes.
+
+Todo va a la **carpeta oculta de la aplicación** (`appDataFolder`) de tu propio Drive: no ensucia tu unidad y solo la ve esta extensión. Ver [PRIVACY.md](PRIVACY.md).
+
+### Configurar el client_id (una vez, quien mantenga la extensión)
+
+1. [Google Cloud Console](https://console.cloud.google.com/) → crear proyecto «Tab Saver».
+2. **APIs y servicios → Biblioteca → Google Drive API → Habilitar**.
+3. **Google Auth Platform → Branding**: nombre, email de soporte, logo, página de inicio y URL de la política de privacidad (este `PRIVACY.md` o una página de GitHub Pages).
+4. **Audience**: *External*. En modo *Testing* funciona para hasta 100 usuarios de prueba (añádete). Para todo el mundo: «Publish app» (los permisos usados son *no sensibles*: solo verificación básica).
+5. **Data access**: añadir `…/auth/drive.appdata` y `…/auth/drive.file`.
+6. **Clients → Create client → «Chrome Extension»**, ID del elemento: `dkmnnceggicimphocknmnpfkebgephbk` (el de la Web Store cuando se publique).
+7. Añadir al `manifest.json`:
+   ```json
+   "oauth2": {
+     "client_id": "XXXX.apps.googleusercontent.com",
+     "scopes": ["https://www.googleapis.com/auth/drive.appdata", "https://www.googleapis.com/auth/drive.file"]
+   }
+   ```
+
+Para **Edge u otros navegadores** (sin `getAuthToken`): crear además un cliente de tipo «Aplicación web» con la URI de redirección que muestra Ajustes → Google Drive → Avanzado, y pegar su client_id allí.
 
 ## Estructura
 
@@ -93,7 +121,9 @@ src/lib/sessions.js    foto de ventanas/pestañas/grupos y restauración
 src/lib/topics.js      temáticas y clasificación por dominio / palabras clave
 src/lib/archive.js     archivo en marcadores (carpetas, ▶ especial, deshacer, recientes)
 src/lib/memory.js      suspender, pestañas viejas, duplicadas, bloqueo, otros equipos
-src/lib/preview.js     vistas previas og:image
+src/lib/preview.js     vistas previas og:image (y miniaturas de Drive)
+src/lib/gdrive.js      cliente de Google Drive (appDataFolder, OAuth)
+src/lib/cloud.js       sincronización de sesiones, miniaturas y copias diarias
 src/open.*             página del marcador «▶ Abrir…»
 src/popup.*            popup
 src/manager.*          gestor a pantalla completa
@@ -101,4 +131,4 @@ src/manager.*          gestor a pantalla completa
 
 ## Permisos
 
-`tabs`, `tabGroups` (leer y recrear pestañas y grupos), `storage` + `unlimitedStorage` (sesiones y miniaturas), `alarms` (autoguardado y mantenimiento), `favicon` (iconos de las webs), `bookmarks` (el archivo), `sessions` (ver qué tienes abierto en tus otros equipos), `contextMenus` (clic derecho), y acceso a todos los sitios, que Chrome exige para `captureVisibleTab` y que se usa también para leer la imagen de vista previa de una web. La extensión no lee ni modifica el contenido de las páginas que visitas.
+`tabs`, `tabGroups` (leer y recrear pestañas y grupos), `storage` + `unlimitedStorage` (sesiones y miniaturas), `alarms` (autoguardado y mantenimiento), `favicon` (iconos de las webs), `bookmarks` (el archivo), `sessions` (ver qué tienes abierto en tus otros equipos), `contextMenus` (clic derecho), `identity` (conectar con tu Google Drive, opcional), y acceso a todos los sitios, que Chrome exige para `captureVisibleTab` y que se usa también para leer la imagen de vista previa de una web. La extensión no lee ni modifica el contenido de las páginas que visitas.

@@ -4,6 +4,7 @@ import { snapshot, restoreSession } from './lib/sessions.js';
 import * as topics from './lib/topics.js';
 import * as archive from './lib/archive.js';
 import * as memory from './lib/memory.js';
+import * as cloud from './lib/cloud.js';
 
 let job = null; // { kind, label, done, total, cancelled }
 
@@ -82,6 +83,7 @@ async function saveNow({ name = '', captureAll = false, id = null, auto = false 
       windows: snap.windows,
     });
     await store.setShots(sid, shots);
+    cloudSoon();
     return meta;
   } finally {
     job = null;
@@ -285,6 +287,15 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   }
 });
 
+// ---------- Google Drive ----------
+
+let cloudTimer;
+/** Sincroniza con Drive al poco de un cambio (si está conectado). */
+function cloudSoon(delay = 4000) {
+  clearTimeout(cloudTimer);
+  cloudTimer = setTimeout(() => cloud.sync().catch((e) => console.warn('[tab-saver] Drive', e?.message)), delay);
+}
+
 // ---------- autoguardado y alarmas ----------
 
 async function setupAlarm() {
@@ -295,6 +306,9 @@ async function setupAlarm() {
   }
   if (!(await chrome.alarms.get('housekeeping'))) {
     await chrome.alarms.create('housekeeping', { periodInMinutes: 5, delayInMinutes: 1 });
+  }
+  if (!(await chrome.alarms.get('cloudsync'))) {
+    await chrome.alarms.create('cloudsync', { periodInMinutes: 15, delayInMinutes: 2 });
   }
 }
 
@@ -311,6 +325,7 @@ chrome.runtime.onStartup.addListener(() => { cap.clearLive(); setupAlarm(); });
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === 'autosave' && !job) autoSave().catch((e) => console.warn('[tab-saver] autoguardado', e));
   if (a.name === 'housekeeping') housekeeping().catch((e) => console.warn('[tab-saver] mantenimiento', e));
+  if (a.name === 'cloudsync') cloud.sync().catch((e) => console.warn('[tab-saver] Drive', e?.message));
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
@@ -361,6 +376,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     reopen: () => reopenUrls(msg.urls),
     openSpecial: () => archive.folderForSpecial(msg.url).then(openArchiveFolder),
     openFolder: () => archive.folderById(msg.folderId).then(openArchiveFolder),
+    cloudStatus: () => cloud.status(),
+    cloudConnect: () => cloud.connect(),
+    cloudDisconnect: () => cloud.disconnect(),
+    cloudSync: () => cloud.sync(),
+    cloudSoon: () => { cloudSoon(1500); return true; },
+    cloudThumbs: () => cloud.setThumbsEnabled(msg.on),
+    cloudBackups: () => cloud.listBackups(),
+    cloudRestore: () => cloud.restoreBackup(msg.id).then((r) => { cloudSoon(1000); return r; }),
     cancel: () => { if (job) job.cancelled = true; return true; },
     job: () => publicJob(),
   };

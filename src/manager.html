@@ -35,6 +35,7 @@
         <div class="usage-row"><span class="muted">Sync</span><span id="usageSync"></span></div>
         <div class="meter" id="usageMeter"><i id="usageBar"></i></div>
         <div class="usage-row"><span class="muted">Local (con miniaturas)</span><span id="usageLocal"></span></div>
+        <div class="usage-row"><span class="muted">Google Drive</span><span id="usageDrive">—</span></div>
       </div>
     </aside>
     <main class="detail" id="detail"></main>
@@ -47,6 +48,28 @@
         <span>Nombre de este equipo</span>
         <input class="input" id="sDevice" maxlength="40">
       </label>
+
+      <h3 class="s-sub">Google Drive</h3>
+      <div class="drive-box">
+        <p id="driveStatus" class="muted">…</p>
+        <div class="drive-actions">
+          <button type="button" class="btn primary" id="driveConnect">Conectar con Google Drive</button>
+          <button type="button" class="btn" id="driveSync" hidden>Sincronizar ahora</button>
+          <button type="button" class="btn danger" id="driveDisconnect" hidden>Desconectar</button>
+        </div>
+        <label class="check" id="driveThumbsRow" hidden><input type="checkbox" id="driveThumbs">
+          <span>Sincronizar miniaturas<br><span class="muted">Las capturas de tus pestañas se ven en todos tus equipos.</span></span></label>
+        <details id="driveBackupsBox" hidden>
+          <summary>Copias de seguridad diarias (últimos 7 días)</summary>
+          <ul id="driveBackups" class="backups"></ul>
+        </details>
+        <details>
+          <summary class="muted">Avanzado: otros navegadores (Edge…)</summary>
+          <label class="field"><span>Client ID de tipo «Aplicación web»</span>
+            <input class="input mono" id="sWebClientId" placeholder="xxxx.apps.googleusercontent.com" spellcheck="false"></label>
+          <p class="muted">URI de redirección autorizada que hay que registrar: <code id="redirectUri"></code></p>
+        </details>
+      </div>
 
       <h3 class="s-sub">Memoria y archivo</h3>
       <div class="field-row">
