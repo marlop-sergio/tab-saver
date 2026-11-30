@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Tab Saver — sesiones con miniaturas",
   "short_name": "Tab Saver",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Guarda ventanas y pestañas en orden (URL, título, grupos), sincronizadas con tu cuenta de Chrome, con miniaturas de cada pestaña.",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6RIAL3P1AdaaLYOqKiRw9AMe30NB+e1KnG7MeXifbsp6XGyE5wCfuxQKKaH5fkMveM0dVzWAb4tXmFqdGSNxDMA39BKurcT2qx5Z6txgloB9nAJgNyUIOJBj32RITl6tnZ8u82GOc6wGJSSUlOZiv78iTnOcuwK3qBMUqnhLj8hPDido5a3yJtOpaJSz8ucPXyS/2c/FBOuNy+GQvMC1cGuleQ/NQYxWUrpWWZJ0w0WMV6a9+0Srhm1sVyTt3z/xOm4UAejzb+C2DDeobihBALVbK7qHpIt0xoihabdmE9HNXYyqACCb6EoQxUNPqS2CcY9vu3O1aj90C1FmL+eG4wIDAQAB",

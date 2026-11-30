@@ -148,18 +148,89 @@ document.addEventListener('keydown', (e) => e.key === 'Escape' && closeMenu());
 window.addEventListener('scroll', closeMenu, true);
 window.addEventListener('resize', closeMenu);
 
+// ---------- ventanas y pestañas que siguen abiertas ----------
+
+// Una sesión guardada no conserva los IDs de Chrome (cambian al reiniciar),
+// así que se busca la ventana abierta cuyas URLs más se parecen a la guardada.
+let live = { windows: [], byUrl: new Map() };
+const MATCH_MIN = 0.4; // índice de Jaccard mínimo para considerar que es "la misma" ventana
+
+async function refreshLive() {
+  const wins = await chrome.windows.getAll({ populate: true, windowTypes: ['normal'] }).catch(() => []);
+  const byUrl = new Map();
+  for (const w of wins) for (const t of w.tabs) if (t.url && !byUrl.has(t.url)) byUrl.set(t.url, t);
+  live = { windows: wins, byUrl };
+}
+
+/** Devuelve, para cada ventana guardada, la ventana abierta equivalente (o null). */
+function matchWindows(saved) {
+  const openSets = live.windows.map((w) => new Set(w.tabs.map((t) => t.url)));
+  const pairs = [];
+  saved.forEach((w, si) => {
+    const s = new Set(w.tabs.map((t) => t.url));
+    openSets.forEach((o, oi) => {
+      let inter = 0;
+      for (const u of s) if (o.has(u)) inter++;
+      const score = inter / (s.size + o.size - inter || 1);
+      if (score >= MATCH_MIN) pairs.push({ si, oi, score });
+    });
+  });
+  pairs.sort((a, b) => b.score - a.score);
+  const out = saved.map(() => null);
+  const used = new Set();
+  for (const p of pairs) {
+    if (out[p.si] || used.has(p.oi)) continue;
+    out[p.si] = live.windows[p.oi];
+    used.add(p.oi);
+  }
+  return out;
+}
+
+async function focusWindow(win) {
+  try {
+    await chrome.windows.update(win.id, { focused: true, ...(win.state === 'minimized' ? { state: 'normal' } : {}) });
+  } catch {
+    toast('Esa ventana ya no está abierta', 'error');
+    await refreshLive();
+    renderDetail();
+  }
+}
+
+async function focusTab(tab) {
+  try {
+    await chrome.tabs.update(tab.id, { active: true });
+    await chrome.windows.update(tab.windowId, { focused: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Al volver al gestor desde otra ventana, se recalcula qué sigue abierto
+let liveTimer;
+const onBack = () => {
+  if (document.visibilityState !== 'visible') return;
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(() => refreshLive().then(renderDetail), 150);
+};
+document.addEventListener('visibilitychange', onBack);
+window.addEventListener('focus', onBack);
+
 // ---------- detalle ----------
 
 function tabCard(t, w, wi, ti, img) {
   const g = t.group >= 0 ? w.groups[t.group] : null;
+  const openTab = live.byUrl.get(t.url);
   return h('a', {
     class: 'card' + (t.active ? ' active' : '') + (g ? ' grouped' : ''),
     href: t.url,
-    title: `${t.title}\n${t.url}`,
+    title: `${t.title}\n${t.url}` + (openTab ? '\n\nYa está abierta: clic para ir a ella · Ctrl+clic para abrir otra' : ''),
     style: g ? `--gc:${GROUP_COLORS[g.color] || GROUP_COLORS.grey}` : null,
-    onclick: (e) => {
+    onclick: async (e) => {
       e.preventDefault();
-      chrome.tabs.create({ url: t.url, active: !(e.ctrlKey || e.metaKey) }).catch((err) => toast(err.message, 'error'));
+      const background = e.ctrlKey || e.metaKey;
+      if (openTab && !background && (await focusTab(openTab))) return;
+      chrome.tabs.create({ url: t.url, active: !background }).catch((err) => toast(err.message, 'error'));
     },
   },
     h('div', { class: 'thumb' },
@@ -174,7 +245,8 @@ function tabCard(t, w, wi, ti, img) {
         topicChip(t),
         g ? h('span', { class: 'gchip' }, g.title || 'Grupo') : null,
         t.pinned ? h('span', { class: 'pin' }, '📌') : null,
-        h('span', { class: 'host' }, host(t.url)))),
+        h('span', { class: 'host' }, host(t.url)),
+        openTab ? h('span', { class: 'open-dot', title: 'Abierta ahora' }) : null)),
   );
 }
 
@@ -193,7 +265,7 @@ async function renderDetail() {
 
   let session, shots;
   try {
-    [session, shots] = await Promise.all([getData(meta), store.getShots(meta.id)]);
+    [session, shots] = await Promise.all([getData(meta), store.getShots(meta.id), refreshLive()]);
   } catch (e) {
     if (token !== renderToken) return;
     detail.replaceChildren(h('div', { class: 'error' }, e.message));
@@ -242,16 +314,31 @@ async function renderDetail() {
     notices.push(h('div', { class: 'notice' }, 'Las miniaturas se quedan en el equipo donde se guardó la sesión; aquí solo se ven los iconos.'));
   }
 
+  const openWins = view === 'topics' ? [] : matchWindows(session.windows);
   const sections = view === 'topics' ? topicSections(meta, session, shots, q) : session.windows.map((w, wi) => {
     const tabs = w.tabs.map((t, ti) => ({ t, ti })).filter(({ t }) => matches(t, q));
     if (q && !tabs.length) return null;
+    const ow = openWins[wi];
     return h('section', { class: 'window' },
       h('header', { class: 'win-head' },
-        h('h3', {}, `Ventana ${wi + 1}`),
+        ow
+          ? h('button', {
+            class: 'win-title open',
+            title: `Ir a esta ventana (abierta ahora con ${plural(ow.tabs.length, 'pestaña', 'pestañas')})`,
+            onclick: () => focusWindow(ow),
+          }, h('h3', {}, `Ventana ${wi + 1}`), h('span', { class: 'badge open' }, '● Abierta · ir'))
+          : h('h3', { title: 'Esta ventana ya no está abierta' }, `Ventana ${wi + 1}`),
         h('span', { class: 'muted' },
           `${plural(w.tabs.length, 'pestaña', 'pestañas')}${w.groups.length ? ` · ${plural(w.groups.length, 'grupo', 'grupos')}` : ''}${w.incognito ? ' · incógnito' : ''}`),
-        session.windows.length > 1
-          ? h('button', { class: 'btn small', onclick: (e) => restore(meta, wi, e.currentTarget) }, 'Restaurar ventana')
+        session.windows.length > 1 || ow
+          ? h('button', {
+            class: 'btn small',
+            title: ow ? 'Abre una copia nueva aunque la ventana siga abierta' : null,
+            onclick: (e) => {
+              if (ow && !confirm('Esta ventana sigue abierta. ¿Abrir otra copia de todas formas?')) return;
+              restore(meta, wi, e.currentTarget);
+            },
+          }, ow ? 'Abrir copia' : 'Restaurar ventana')
           : null),
       h('div', { class: 'grid' }, ...tabs.map(({ t, ti }) => tabCard(t, w, wi, ti, shots[`${wi}:${ti}`]))),
     );
