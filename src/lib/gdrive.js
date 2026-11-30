@@ -44,7 +44,6 @@ async function tokenViaIdentity(interactive) {
 async function tokenViaWebFlow(interactive) {
   const { webToken } = await chrome.storage.session.get('webToken').catch(() => ({}));
   if (webToken && webToken.exp > Date.now() + 60_000) return webToken.token;
-  if (!interactive) throw new AuthError('Hace falta volver a conectar con Google.');
   const clientId = await webClientId();
   const redirect = chrome.identity.getRedirectURL();
   const u = new URL('https://accounts.google.com/o/oauth2/v2/auth');
@@ -52,8 +51,17 @@ async function tokenViaWebFlow(interactive) {
   u.searchParams.set('response_type', 'token');
   u.searchParams.set('redirect_uri', redirect);
   u.searchParams.set('scope', SCOPES.join(' '));
-  u.searchParams.set('prompt', 'consent');
-  const back = await chrome.identity.launchWebAuthFlow({ url: u.toString(), interactive: true });
+  u.searchParams.set('include_granted_scopes', 'true');
+  const { webLoginHint } = await chrome.storage.local.get('webLoginHint');
+  if (webLoginHint) u.searchParams.set('login_hint', webLoginHint);
+  // Sin interacción: renovación silenciosa (el token implícito dura 1 hora)
+  if (!interactive) u.searchParams.set('prompt', 'none');
+  let back;
+  try {
+    back = await chrome.identity.launchWebAuthFlow({ url: u.toString(), interactive });
+  } catch (e) {
+    throw new AuthError(interactive ? e.message : 'Hace falta volver a conectar con Google.');
+  }
   const p = new URLSearchParams(new URL(back).hash.slice(1));
   const token = p.get('access_token');
   if (!token) throw new AuthError(p.get('error') || 'No se pudo conectar con Google.');
@@ -62,14 +70,22 @@ async function tokenViaWebFlow(interactive) {
   return token;
 }
 
+/** 'web' si hay un client_id web configurado en Ajustes (tiene prioridad), si no 'chrome'. */
+async function mode() {
+  if (await webClientId()) return 'web';
+  if (manifestClientId()) return 'chrome';
+  return null;
+}
+
 export async function getToken(interactive = false) {
-  if (manifestClientId()) return tokenViaIdentity(interactive);
-  if (await webClientId()) return tokenViaWebFlow(interactive);
+  const m = await mode();
+  if (m === 'web') return tokenViaWebFlow(interactive);
+  if (m === 'chrome') return tokenViaIdentity(interactive);
   throw new NotConfiguredError('Falta el client_id de Google (ver README → «Conectar con Google Drive»).');
 }
 
 async function dropToken(token) {
-  if (manifestClientId()) await chrome.identity.removeCachedAuthToken({ token }).catch(() => {});
+  if ((await mode()) === 'chrome') await chrome.identity.removeCachedAuthToken({ token }).catch(() => {});
   else await chrome.storage.session.remove('webToken').catch(() => {});
 }
 

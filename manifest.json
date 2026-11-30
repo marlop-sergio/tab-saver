@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Tab Saver — sesiones con miniaturas",
   "short_name": "Tab Saver",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "Guarda y archiva ventanas y pestañas por temáticas en tus marcadores, con miniaturas y sincronización; suspende y archiva las que no usas para ahorrar memoria.",
   "minimum_chrome_version": "121",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6RIAL3P1AdaaLYOqKiRw9AMe30NB+e1KnG7MeXifbsp6XGyE5wCfuxQKKaH5fkMveM0dVzWAb4tXmFqdGSNxDMA39BKurcT2qx5Z6txgloB9nAJgNyUIOJBj32RITl6tnZ8u82GOc6wGJSSUlOZiv78iTnOcuwK3qBMUqnhLj8hPDido5a3yJtOpaJSz8ucPXyS/2c/FBOuNy+GQvMC1cGuleQ/NQYxWUrpWWZJ0w0WMV6a9+0Srhm1sVyTt3z/xOm4UAejzb+C2DDeobihBALVbK7qHpIt0xoihabdmE9HNXYyqACCb6EoQxUNPqS2CcY9vu3O1aj90C1FmL+eG4wIDAQAB",
