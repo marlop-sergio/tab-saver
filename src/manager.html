@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tab Saver — Sesiones</title>
+  <link rel="icon" href="../icons/icon32.png">
+  <link rel="stylesheet" href="ui.css">
+  <link rel="stylesheet" href="manager.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="brand"><img class="logo" src="../icons/icon48.png" alt=""><span>Tab Saver</span></div>
+    <input class="input search" id="search" type="search" placeholder="Buscar en nombres, títulos y URLs…" autocomplete="off">
+    <div class="seg" role="tablist" aria-label="Vista">
+      <button role="tab" data-view="windows">Por ventana</button>
+      <button role="tab" data-view="topics">Por temática</button>
+    </div>
+    <div class="bar-actions">
+      <button class="btn primary" id="saveNow">Guardar ahora</button>
+      <button class="btn" id="topicsBtn">Temáticas</button>
+      <button class="btn" id="importBtn">Importar</button>
+      <button class="btn" id="exportAll">Exportar todo</button>
+      <button class="btn" id="settingsBtn">Ajustes</button>
+      <input type="file" id="importFile" accept="application/json,.json" hidden>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="side">
+      <ul id="sessions"></ul>
+      <div class="usage">
+        <div class="usage-row"><span class="muted">Sync</span><span id="usageSync"></span></div>
+        <div class="meter" id="usageMeter"><i id="usageBar"></i></div>
+        <div class="usage-row"><span class="muted">Local (con miniaturas)</span><span id="usageLocal"></span></div>
+      </div>
+    </aside>
+    <main class="detail" id="detail"></main>
+  </div>
+
+  <dialog id="settings">
+    <form method="dialog" class="settings">
+      <h2>Ajustes</h2>
+      <label class="field">
+        <span>Nombre de este equipo</span>
+        <input class="input" id="sDevice" maxlength="40">
+      </label>
+      <label class="check"><input type="checkbox" id="sAutoCapture">
+        <span>Capturar miniaturas automáticamente<br><span class="muted">Fotografía cada pestaña cuando la miras y termina de cargar.</span></span></label>
+      <label class="check"><input type="checkbox" id="sIncludeDiscarded">
+        <span>«Capturar todas» incluye pestañas suspendidas<br><span class="muted">Las recarga para poder fotografiarlas.</span></span></label>
+      <label class="check"><input type="checkbox" id="sLazy">
+        <span>Restaurar ahorrando memoria<br><span class="muted">Las pestañas no activas se descargan después de abrirse.</span></span></label>
+      <label class="check"><input type="checkbox" id="sPreferSync">
+        <span>Sincronizar con la cuenta de Chrome<br><span class="muted">Si una sesión no cabe en la cuota (100 KB), se guarda solo en local.</span></span></label>
+      <label class="field">
+        <span>Autoguardado</span>
+        <select class="input" id="sAutosave">
+          <option value="0">Desactivado</option>
+          <option value="10">Cada 10 minutos</option>
+          <option value="30">Cada 30 minutos</option>
+          <option value="60">Cada hora</option>
+          <option value="240">Cada 4 horas</option>
+        </select>
+      </label>
+      <div class="settings-foot">
+        <button type="button" class="btn danger" id="clearThumbs">Borrar todas las miniaturas</button>
+        <button class="btn primary" value="close">Listo</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="topicsDlg" class="wide">
+    <div class="settings">
+      <div class="dlg-head">
+        <h2>Temáticas</h2>
+        <button type="button" class="btn ghost" id="topicsClose" aria-label="Cerrar">✕</button>
+      </div>
+      <p class="muted">Cada pestaña se clasifica primero por <b>dominio</b> (gana el más específico) y, si no coincide ninguno, por <b>palabras clave</b> en su título o URL. Se sincronizan entre tus equipos. También puedes reasignar un dominio desde la etiqueta de cualquier tarjeta.</p>
+      <div id="topicsList" class="topics-list"></div>
+      <div id="ignoredBox"></div>
+      <div class="settings-foot">
+        <button type="button" class="btn danger" id="topicsReset">Restaurar predeterminadas</button>
+        <button type="button" class="btn" id="topicAdd">+ Añadir temática</button>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="menu" class="menu" hidden></div>
+
+  <script type="module" src="manager.js"></script>
+</body>
+</html>

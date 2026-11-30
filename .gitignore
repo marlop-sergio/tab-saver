@@ -1,0 +1,12 @@
+# Claves privadas de empaquetado (.crx) — nunca al repo
+*.pem
+*.crx
+*.zip
+
+# Sistema / editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+node_modules/

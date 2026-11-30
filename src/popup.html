@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Tab Saver</title>
+  <link rel="stylesheet" href="ui.css">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="top">
+    <img class="logo" src="../icons/icon48.png" alt="">
+    <div>
+      <div class="title">Tab Saver</div>
+      <div class="muted small" id="current">…</div>
+    </div>
+    <button class="btn ghost small" id="openManager" title="Abrir el gestor de sesiones">Gestor ↗</button>
+  </header>
+
+  <section class="save">
+    <input class="input" id="name" placeholder="Nombre de la sesión (opcional)" maxlength="80" autocomplete="off">
+    <label class="check">
+      <input type="checkbox" id="captureAll">
+      <span>Capturar miniatura de todas<br><span class="muted small">Activa cada pestaña un momento para fotografiarla</span></span>
+    </label>
+    <button class="btn primary" id="save">Guardar sesión</button>
+
+    <div class="job" id="job" hidden>
+      <div class="job-row">
+        <span id="jobLabel">Capturando…</span>
+        <span class="muted" id="jobCount"></span>
+        <button class="btn small ghost" id="cancel">Cancelar</button>
+      </div>
+      <div class="meter"><i id="jobBar"></i></div>
+    </div>
+  </section>
+
+  <section class="topics">
+    <button class="btn" id="groupTopics" title="Crea un grupo de Chrome por temática en cada ventana (Alt+Mayús+G)">Agrupar por temática</button>
+    <button class="btn ghost" id="ungroupTopics" title="Deshace los grupos de temática">Desagrupar</button>
+    <button class="btn ghost" id="editTopics" title="Editar temáticas y reglas">Temáticas…</button>
+  </section>
+
+  <section class="recent">
+    <div class="section-title">Recientes</div>
+    <ul id="list"></ul>
+  </section>
+
+  <footer class="foot">
+    <div class="foot-row">
+      <span class="muted small">Cuota de sincronización</span>
+      <span class="small" id="usageText"></span>
+    </div>
+    <div class="meter" id="usageMeter"><i id="usageBar"></i></div>
+  </footer>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
